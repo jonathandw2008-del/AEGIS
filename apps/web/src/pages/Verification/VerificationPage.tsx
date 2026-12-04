@@ -67,7 +67,7 @@ export default function VerificationPage() {
   const impact = useMemo(() => {
     if (!sel) return null;
     const st = useAppStore.getState();
-    const base = { communities, deliveries, coefficients, categories, thresholds, allocations: st.allocations, centralStock: st.centralStock, roadOverrides: st.roadOverrides, simulatedDays: st.simulatedDays, offline: false, lastSyncAt: st.lastSyncAt };
+    const base = { communities, deliveries, coefficients, categories, thresholds, allocations: st.allocations, centralStock: st.centralStock, depotStock: st.depotStock, roadOverrides: st.roadOverrides, simulatedDays: st.simulatedDays, offline: false, lastSyncAt: st.lastSyncAt };
     const asIs = runCore({ ...base, reports: allReports }).byId.get(sel.communityId)!;
     const ifVerified = runCore({ ...base, reports: allReports.map((r) => (r.id === sel.id ? { ...r, status: 'verified' as const } : r)) }).byId.get(sel.communityId)!;
     const key = sel.resource;
@@ -126,10 +126,10 @@ export default function VerificationPage() {
     <>
       <PageHeader
         eyebrow="Verify-or-Act"
-        title="Verification centre"
+        title={can('report.verify') ? 'Verification centre' : 'Report status'}
         description={scope.global
           ? 'Field reports are checked before they count as confirmed operational information. Only verified reports influence risk scores and allocation recommendations.'
-          : `Reports from your zones (${scope.zones.join(', ')}). Verify, reject or request evidence — verified reports update shared data that administrators and analysts see immediately.`}
+          : `Reports from your district (${scope.zones.join(', ')}). Track each report as an administrator verifies it, rejects it or asks for more evidence. Verified stock, population and road reports then update shared data.`}
         actions={can('report.submit') ? <Button icon={<Plus className="size-4" />} onClick={() => setSubmitOpen(true)}>Submit field report</Button> : undefined}
       />
 
@@ -172,7 +172,7 @@ export default function VerificationPage() {
                     <Button size="sm" variant="danger" icon={<XCircle className="size-3.5" />} disabled={sel.status === 'rejected'} onClick={() => { setNote(''); setAction('rejected'); }}>Reject</Button>
                     <Button size="sm" variant="secondary" icon={<FileQuestion className="size-3.5" />} disabled={sel.status === 'needs_evidence'} onClick={() => { setNote(''); setAction('needs_evidence'); }}>Request evidence</Button>
                   </>
-                ) : <Badge>{role.readOnly ? 'Read-only' : 'Outside your zones'}</Badge>}
+                ) : <Badge>{role.readOnly ? 'Read-only' : scope.inScope(sel.communityId) ? 'Awaiting administrator verification' : 'Outside your district'}</Badge>}
               </>
             )
           }

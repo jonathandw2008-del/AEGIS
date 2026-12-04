@@ -79,7 +79,8 @@ export function createOperations(communities: Community[]): { allocations: Alloc
     const resource = pick(rand, RESOURCE_KEYS);
     const risk = pick(rand, riskPool);
     const priority: Priority = risk === 'critical' ? 'critical' : risk === 'warning' ? (rand() > 0.5 ? 'high' : 'medium') : 'low';
-    const vehicle = pick(rand, VEHICLES).id;
+    const local = VEHICLES.filter((v) => v.homeDepotId === c.depotId);
+    const vehicle = pick(rand, local.length ? local : VEHICLES).id;
     add(c, resource, 5 + Math.floor(rand() * 9), now - day * DAY_MS - Math.floor(rand() * 10) * 3600_000, 'completed', {
       priority, risk, vehicleId: vehicle, progress: 1, notes: 'Delivered without incident.',
     });
@@ -87,12 +88,12 @@ export function createOperations(communities: Community[]): { allocations: Alloc
 
   const byId = (id: string) => communities.find((c) => c.id === id)!;
   // Active deliveries
-  add(byId('c-tamsin'), 'water', 6, now - 20 * 3600_000, 'in_transit', { priority: 'critical', risk: 'critical', vehicleId: 'v-01', progress: 0.55, notes: 'Water bowser convoy; river crossing passable.' });
-  add(byId('c-kestrel'), 'medicine', 7, now - 30 * 3600_000, 'delayed', { priority: 'critical', risk: 'critical', vehicleId: 'v-05', progress: 0.42, notes: 'Held at ridge checkpoint awaiting ice clearance.' });
-  add(byId('c-sorrel'), 'fuel', 6, now - 6 * 3600_000, 'assigned', { priority: 'high', risk: 'critical', vehicleId: 'v-06', progress: 0, notes: 'Light vehicle only — partial lane blockage on pass road.' });
-  add(byId('c-cinder'), 'food', 5, now - 3 * 3600_000, 'pending', { priority: 'high', risk: 'warning', vehicleId: null, progress: 0, notes: 'Awaiting vehicle availability.' });
-  add(byId('c-duskwater'), 'medicine', 5, now - 9 * 3600_000, 'in_transit', { priority: 'medium', risk: 'warning', vehicleId: 'v-03', progress: 0.25, notes: 'Scheduled resupply.' });
-  add(byId('c-larkspur'), 'medical', 4, now - 5 * 3600_000, 'assigned', { priority: 'high', risk: 'warning', vehicleId: 'v-07', progress: 0, notes: 'Drone sortie scheduled at first light.' });
+  add(byId('c-gogamukh'), 'water', 6, now - 20 * 3600_000, 'in_transit', { priority: 'critical', risk: 'critical', vehicleId: 'v-01', progress: 0.55, notes: 'Water tanker convoy; Jiadhal bridge passable.' });
+  add(byId('c-tingkhong'), 'medicine', 7, now - 30 * 3600_000, 'delayed', { priority: 'critical', risk: 'critical', vehicleId: 'v-05', progress: 0.42, notes: 'Held at a waterlogged section awaiting the water to recede.' });
+  add(byId('c-naharkatia'), 'fuel', 6, now - 6 * 3600_000, 'assigned', { priority: 'high', risk: 'critical', vehicleId: 'v-06', progress: 0, notes: 'Light vehicle only — partial lane blockage on the embankment road.' });
+  add(byId('c-sarthebari'), 'food', 5, now - 3 * 3600_000, 'pending', { priority: 'high', risk: 'warning', vehicleId: null, progress: 0, notes: 'Awaiting vehicle availability.' });
+  add(byId('c-howly'), 'medicine', 5, now - 9 * 3600_000, 'in_transit', { priority: 'medium', risk: 'warning', vehicleId: 'v-03', progress: 0.25, notes: 'Scheduled resupply.' });
+  add(byId('c-jonai'), 'medical', 4, now - 5 * 3600_000, 'assigned', { priority: 'high', risk: 'warning', vehicleId: 'v-07', progress: 0, notes: 'Drone sortie scheduled at first light.' });
 
   // Newest first, matching how new records are prepended by the store.
   const byNewest = <T extends { createdAt: string }>(a: T, b: T) => +new Date(b.createdAt) - +new Date(a.createdAt);

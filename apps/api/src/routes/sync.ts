@@ -14,11 +14,14 @@ const scopeHash = (a: Actor) => createHash('sha1').update(`${a.id}|${a.roleId}|$
 
 export function registerSyncRoutes(app: FastifyInstance, deps: ExecDeps & { idp: IdpSync; config: Config }) {
   const afterCommand = async (actor: Actor, name: string, input: unknown, result: PushResult) => {
-    if (result.ok && name === 'operator.update') {
-      const id = (input as { id: string }).id;
+    if (result.ok && (name === 'operator.update' || name === 'operator.create')) {
       const ops = await withContext(deps.sql, { role: 'system', operatorId: null, zones: [] }, (tx) => loadOperators(tx));
-      const op = ops.find((o) => o.id === id);
-      if (op) void deps.idp.syncOperator(op);
+      const op = name === 'operator.update' ? ops.find((o) => o.id === (input as { id: string }).id) : ops.find((o) => o.email === String((input as { email: string }).email).trim().toLowerCase());
+      if (op && name === 'operator.update') void deps.idp.syncOperator(op);
+      // New operator: create the identity-provider user without a password; the administrator issues a one-time
+      // temporary password with "Reset credentials" (forced change at first sign-in).
+      if (op && name === 'operator.create' && deps.idp.enabled)
+        void deps.idp.ensureUser({ email: op.email, name: op.name, roleId: op.roleId, zones: op.zones, status: op.status, operatorId: op.id }).catch((e) => app.log.warn(`identity provider: ${e instanceof Error ? e.message : e}`));
     }
     void actor;
   };
@@ -66,7 +69,16 @@ export function registerSyncRoutes(app: FastifyInstance, deps: ExecDeps & { idp:
   alias('post', '/allocation-requests/:id/withdraw', 'allocation.withdraw', (p) => ({ id: p.id }));
   alias('post', '/reports', 'report.submit', (_p, b) => b);
   alias('post', '/reports/:id/verify', 'report.verify', (p, b) => ({ ...b, id: p.id }));
+  alias('post', '/operators', 'operator.create', (_p, b) => b);
   alias('post', '/operators/:id', 'operator.update', (p, b) => ({ id: p.id, patch: b }));
+  alias('post', '/deliveries/:id/status', 'delivery.updateStatus', (p, b) => ({ ...b, id: p.id }));
+  alias('post', '/deliveries/:id/confirm', 'delivery.updateStatus', (p, b) => ({ ...b, id: p.id, status: 'completed' }));
+  alias('post', '/deliveries/:id/verify', 'delivery.verify', (p, b) => ({ ...b, id: p.id }));
+  alias('post', '/inventory/adjust', 'inventory.adjust', (_p, b) => b);
+  alias('post', '/inventory/:resource/threshold', 'inventory.threshold', (p, b) => ({ ...b, resource: p.resource }));
+  // District depot inventory (field operators: their own district's depot; administrators: every depot).
+  alias('post', '/depots/:depotId/inventory', 'inventory.adjust', (p, b) => ({ ...b, location: 'depot', depotId: p.depotId }));
+  alias('post', '/depots/:depotId/inventory/:resource/threshold', 'inventory.threshold', (p, b) => ({ ...b, depotId: p.depotId, resource: p.resource }));
 
   /** Changes visible to the caller since a cursor. Full snapshot on first pull or when role/zones changed. */
   app.get<{ Querystring: { since?: string; scope?: string } }>('/sync/pull', async (req) => {
@@ -100,6 +112,6 @@ export function registerSyncRoutes(app: FastifyInstance, deps: ExecDeps & { idp:
     });
     const ops = await withContext(deps.sql, dbContextFor(actor), (tx) => loadOperators(tx));
     const me = ops.find((o) => o.id === actor.id)!;
-    return { operator: { ...me, password: '' }, mode: deps.config.mode } satisfies MeResponse;
+    return { operator: me, mode: deps.config.mode } satisfies MeResponse;
   });
 }

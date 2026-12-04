@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { ArrowLeft, ArrowRight, Eye, EyeOff, Info, KeyRound, Lock, Mail, ShieldCheck, Zap } from 'lucide-react';
 import { Button, Field, Logo, TextInput, DemoTag } from '@/components/common';
 import { useAppStore } from '@/store/useAppStore';
+import { verifyDemoPassword } from '@/auth/demoHash';
 import { toast } from '@/store/useToastStore';
 import { cn } from '@/utils/cn';
 import { mulberry32 } from '@/utils/random';
@@ -15,7 +16,7 @@ import { signInRedirect, ssoEnabled } from '@/services/authClient';
  * FRONTEND DEMO ACCESS — simulated authentication. Credentials are checked locally against public demo
  * operator records; the role then drives client-side permissions. Not production security.
  */
-const QUICK_IDS = ['op-admin', 'op-field', 'op-analyst'];
+const QUICK_IDS = ['op-admin', 'op-kamrup', 'op-analyst'];
 
 export default function AccessPage() {
   return SERVER_MODE ? <ServerAccess /> : <DemoAccess />;
@@ -44,7 +45,7 @@ function ServerAccess() {
           <p className="mt-2 text-sm text-fg-muted">Your account decides your portal: Global Command Centre, Field Operations or Intelligence &amp; Analytics. Role, zones and suspension are checked by the AEGIS server on every request.</p>
           <Button size="lg" className="mt-6 w-full" icon={<ShieldCheck className="size-4" />} loading={loading} disabled={!ssoEnabled()} onClick={() => void go()}>Continue with single sign-on</Button>
           {!ssoEnabled() && <p role="alert" className="mt-3 text-xs text-critical">Single sign-on is not configured (set VITE_OIDC_AUTHORITY).</p>}
-          <p className="mt-4 flex gap-2 text-[11px] leading-relaxed text-fg-subtle"><Info className="mt-0.5 size-3 shrink-0" />Local development stack: the identity provider is seeded with the same demo accounts as the browser demo (for example field@aegis.demo). Data comes from the AEGIS database; feeds are labelled SIMULATED unless a real external source is configured.</p>
+          <p className="mt-4 flex gap-2 text-[11px] leading-relaxed text-fg-subtle"><Info className="mt-0.5 size-3 shrink-0" />Local development stack: default accounts (for example operator.kamrup@aegis.demo) are provisioned in the identity provider by npm run demo:accounts; development passwords are set in .env (see README). Data comes from the AEGIS database; feeds are labelled SIMULATED unless a real external source is configured.</p>
         </div>
       </div>
     </div>
@@ -81,7 +82,7 @@ function DemoAccess() {
     }, 450);
   };
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     const errs: typeof errors = {};
     if (!email.trim()) errs.email = 'Email is required.';
@@ -89,8 +90,10 @@ function DemoAccess() {
     if (!password) errs.password = 'Password is required.';
     else if (password.length < 6) errs.password = 'Password must be at least 6 characters.';
     if (Object.keys(errs).length) return setErrors(errs);
-    const op = operators.find((a) => a.email === email.trim().toLowerCase() && a.password === password);
-    if (!op) return setErrors({ form: 'These credentials do not match a demo account. Use the demo credentials shown below.' });
+    setLoading(true);
+    const valid = await verifyDemoPassword(email, password);
+    const op = valid ? operators.find((a) => a.email === email.trim().toLowerCase()) : undefined;
+    if (!op) { setLoading(false); return setErrors({ form: 'These credentials do not match a demo account.' }); }
     setErrors({});
     enter(op);
   };
@@ -131,13 +134,13 @@ function DemoAccess() {
                   >
                     <p className={cn('text-[12px] font-semibold', selected === i ? 'text-brand-bright' : 'text-fg')}>{ROLES[a.roleId].label}</p>
                     <p className="mt-0.5 text-[10px] font-semibold text-fg-muted">{ROLES[a.roleId].portal}</p>
-                    <p className="mt-0.5 text-[10px] leading-snug text-fg-subtle">{a.roleId === 'coordinator' ? `Zones: ${a.zones.join(', ')}` : ROLES[a.roleId].tagline}</p>
+                    <p className="mt-0.5 text-[10px] leading-snug text-fg-subtle">{a.roleId === 'coordinator' ? `District: ${a.zones.join(', ')}` : ROLES[a.roleId].tagline}</p>
                   </button>
                 ))}
               </div>
             </fieldset>
 
-            <form onSubmit={submit} noValidate className="mt-5 space-y-4">
+            <form onSubmit={(e) => void submit(e)} noValidate className="mt-5 space-y-4">
               <Field label="Email" htmlFor="email" error={errors.email}>
                 <div className="relative">
                   <Mail className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-fg-subtle" />
@@ -157,12 +160,13 @@ function DemoAccess() {
             </form>
 
             <div className="mt-6 rounded-lg border border-dashed border-line-strong bg-card/60 p-4">
-              <p className="flex items-center gap-2 text-xs font-semibold text-fg"><KeyRound className="size-3.5 text-brand" />Demo credentials</p>
+              <p className="flex items-center gap-2 text-xs font-semibold text-fg"><KeyRound className="size-3.5 text-brand" />Demo accounts</p>
+              <p className="mt-1 text-[11px] text-fg-subtle">Development passwords are listed in the README and set in .env; only salted hashes are bundled with the app.</p>
               <ul className="mt-2 space-y-1.5">
                 {operators.map((a) => (
                   <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                    <span className="min-w-0"><span className="mono text-fg-muted">{a.email} / {a.password}</span> <span className="text-fg-subtle">· {ROLES[a.roleId].label}{a.status === 'suspended' ? ' · suspended' : ''}</span></span>
-                    <button type="button" className="font-semibold text-brand hover:text-brand-bright" onClick={() => { const i = quick.findIndex((q) => q.id === a.id); if (i >= 0) setSelected(i); setEmail(a.email); setPassword(a.password); setErrors({}); }}>Fill</button>
+                    <span className="min-w-0"><span className="mono text-fg-muted">{a.email}</span> <span className="text-fg-subtle">· {ROLES[a.roleId].label}{a.zones.length ? ` · ${a.zones.join(', ')}` : ''}{a.status === 'suspended' ? ' · suspended' : ''}</span></span>
+                    <button type="button" className="font-semibold text-brand hover:text-brand-bright" onClick={() => { const i = quick.findIndex((q) => q.id === a.id); if (i >= 0) setSelected(i); setEmail(a.email); setPassword(''); setErrors({}); }}>Use</button>
                   </li>
                 ))}
               </ul>

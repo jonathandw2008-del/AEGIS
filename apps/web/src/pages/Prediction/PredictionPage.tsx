@@ -23,7 +23,7 @@ export default function PredictionPage() {
   const cat = useCategory();
   const name = useCommunityName();
 
-  const [communityId, setCommunityId] = useState(() => { const c = params.get('c') ?? 'c-kestrel'; return assessments.some((x) => x.community.id === c) ? c : assessments[0].community.id; });
+  const [communityId, setCommunityId] = useState(() => { const c = params.get('c') ?? 'c-tingkhong'; return assessments.some((x) => x.community.id === c) ? c : assessments[0].community.id; });
   const [resource, setResource] = useState<ResourceKey>((params.get('r') as ResourceKey) ?? 'water');
   const [horizon, setHorizon] = useState(String(thresholds.forecastHorizon));
   const [riskFilter, setRiskFilter] = useState<RiskLevel | 'all'>('all');

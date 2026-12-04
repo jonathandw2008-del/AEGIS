@@ -150,7 +150,7 @@ export default function ReportsPage() {
             <thead><tr>{built.columns.map((c) => <th key={c.key}>{c.label}</th>)}</tr></thead>
             <tbody>{rows.map((r, i) => <tr key={i}>{built.columns.map((c) => <td key={c.key}>{String(r[c.key] ?? '')}</td>)}</tr>)}</tbody>
           </table>
-          <p style={{ fontSize: 10, color: '#777', marginTop: 12 }}>Demo data: fictional communities and simulated records.</p>
+          <p style={{ fontSize: 10, color: '#777', marginTop: 12 }}>Real Assam districts and localities (OpenStreetMap); population, stock and operational records are simulated.</p>
         </div>,
         document.body,
       )}

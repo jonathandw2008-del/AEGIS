@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Bell, ChevronRight, LogOut, Menu, RotateCcw, Settings, CheckCheck, Trash2, ExternalLink, Repeat } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
@@ -12,7 +12,8 @@ import { navForRole } from './nav';
 import { useAuth } from '@/hooks/useAuth';
 import { ROLES } from '@/auth/roles';
 import { ConnectionPill } from './ConnectionPill';
-import { SERVER_MODE } from '@/services/api';
+import { SERVER_MODE, apiFetch } from '@/services/api';
+import { SwitchAccountModal, type SwitchAccount } from './SwitchAccountModal';
 
 export function Breadcrumbs() {
   const { pathname } = useLocation();
@@ -40,15 +41,25 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
   const events = useAppStore((s) => s.events);
   const prefs = useAppStore((s) => s.preferences);
   const operators = useAppStore((s) => s.operators);
-  const { markAllRead, markEventRead, clearEvents, logout, resetDemo, login } = useAppStore.getState();
+  const { markAllRead, markEventRead, clearEvents, logout, resetDemo } = useAppStore.getState();
   const { role, scope, can } = useAuth();
-  const switchTo = (id: string) => {
-    setProfileOpen(false);
-    const res = login(id);
-    if (!res.ok) { toast.error('Cannot switch account', res.error); return; }
-    const op = operators.find((o) => o.id === id)!;
+  // Accounts offered for switching: the server's default accounts (server mode) or the local demo directory.
+  const [serverAccounts, setServerAccounts] = useState<SwitchAccount[] | null>(null);
+  const [switchTarget, setSwitchTarget] = useState<SwitchAccount | null>(null);
+  useEffect(() => {
+    if (!SERVER_MODE || !profileOpen) return;
+    let live = true;
+    apiFetch<{ accounts: SwitchAccount[] }>('/auth/switch-accounts').then((r) => live && setServerAccounts(r.accounts)).catch(() => live && setServerAccounts([]));
+    return () => { live = false; };
+  }, [profileOpen, session?.operatorId]);
+  const switchable: SwitchAccount[] = SERVER_MODE ? (serverAccounts ?? []).filter((o) => o.id !== session?.operatorId)
+    : operators.filter((o) => o.status === 'active' && o.id !== session?.operatorId);
+  const switchTo = (o: SwitchAccount) => { setProfileOpen(false); setSwitchTarget(o); };
+  const switched = () => {
+    const op = switchTarget!;
+    setSwitchTarget(null);
     navigate('/dashboard');
-    toast.success(`Switched to ${ROLES[op.roleId].portal}`, `Signed in as ${op.name} (simulated).`);
+    toast.success(`Switched to ${ROLES[op.roleId].portal}`, `Signed in as ${op.name}${op.zones.length ? ` · ${op.zones.join(', ')}` : ''}.`);
   };
 
   const visible = events.filter((e) => {
@@ -118,11 +129,11 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
             <p className="text-[11px] text-fg-subtle">{role.title}{scope.global ? ' · all regions' : ` · ${scope.zones.join(', ')}`}{role.readOnly ? ' · read-only' : ''}</p>
             <p className="mt-1 text-[10px] text-fg-subtle">{SERVER_MODE ? 'Single sign-on · permissions enforced by the AEGIS server' : 'Simulated sign-in · client-side permissions'}</p>
           </div>
-          {!SERVER_MODE && <div className="border-b border-line p-1.5">
+          {switchable.length > 0 && <div className="border-b border-line p-1.5">
             <p className="px-2.5 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">Switch demo account</p>
-            {operators.filter((o) => ['op-admin', 'op-field', 'op-analyst', 'op-south'].includes(o.id) && o.id !== session?.operatorId).map((o) => (
-              <MenuItem key={o.id} icon={<Repeat className="size-4" />} onClick={() => switchTo(o.id)}>
-                <span className="block leading-tight">{ROLES[o.roleId].label} · {o.name}<span className="block text-[10px] text-fg-subtle">{o.roleId === 'coordinator' ? o.zones.join(', ') : ROLES[o.roleId].portal}{o.status === 'suspended' ? ' · suspended' : ''}</span></span>
+            {switchable.map((o) => (
+              <MenuItem key={o.id} icon={<Repeat className="size-4" />} onClick={() => switchTo(o)}>
+                <span className="block leading-tight">{ROLES[o.roleId].label} · {o.name}<span className="block text-[10px] text-fg-subtle">{o.roleId === 'coordinator' ? o.zones.join(', ') : ROLES[o.roleId].portal}</span></span>
               </MenuItem>
             ))}
           </div>}
@@ -134,6 +145,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
         </Popover>
       </div>
 
+      {switchTarget && <SwitchAccountModal account={switchTarget} onClose={() => setSwitchTarget(null)} onSwitched={switched} />}
       <ConfirmDialog
         open={confirmReset}
         onClose={() => setConfirmReset(false)}

@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Globe2, Layers, MapPin } from 'lucide-react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Card, FilterSelect, SearchInput, SidePanel, RiskBadge, DataTable, Toggle, Badge, type Column } from '@/components/common';
-import { BaseMap, CommunityMarker, DepotMarker, DeliveryRoute, VehicleMarker, MapLegend, RegionHalo, RoadLayer, BridgeMarker, GaugeMarker, FloodZone, WeatherMarker, PopulationBubble, CommsRing, TelemetryMarker } from '@/components/maps/mapKit';
+import { BaseMap, CommunityMarker, DepotMarker, DeliveryRoute, VehicleMarker, MapLegend, RegionBoundaries, RoadLayer, BridgeMarker, GaugeMarker, FloodZone, WeatherMarker, PopulationBubble, CommsRing, TelemetryMarker } from '@/components/maps/mapKit';
 import { routePolyline } from '@/services/telemetryService';
 import { deliveryRoad } from '@/services/routeService';
 import { Popover } from '@/components/layout/Popover';
@@ -17,12 +17,6 @@ import type { CommunityAssessment, DeliveryStatus, ResourceKey, RiskLevel } from
 import { C } from '@/utils/tokens';
 import { fmt, fmtDays, fmtHours } from '@/utils/format';
 
-const REGION_CENTERS = {
-  'North Ridge': { c: [31.25, 78.62] as [number, number], r: 55 },
-  'Eastern Valleys': { c: [30.6, 79.75] as [number, number], r: 52 },
-  'Western Plateau': { c: [30.86, 78.0] as [number, number], r: 42 },
-  'Southern Foothills': { c: [30.08, 78.8] as [number, number], r: 52 },
-};
 
 export default function MapPage() {
   const [params, setParams] = useSearchParams();
@@ -37,7 +31,7 @@ export default function MapPage() {
   const [risk, setRisk] = useState<RiskLevel | 'all'>('all');
   const [resource, setResource] = useState<ResourceKey | 'all'>('all');
   const [dStatus, setDStatus] = useState<DeliveryStatus | 'active' | 'all' | 'none'>('active');
-  const [layers, setLayers] = useState({ roads: true, floods: true, fleet: true, comms: true, weather: false, population: false, regions: false });
+  const [layers, setLayers] = useState({ roads: true, floods: true, fleet: true, comms: true, weather: false, population: false, regions: true });
   const [layersOpen, setLayersOpen] = useState(false);
   const toggle = (k: keyof typeof layers) => (v: boolean) => setLayers((l) => ({ ...l, [k]: v }));
   const maxPop = Math.max(...assessments.map((a) => a.community.population));
@@ -110,7 +104,7 @@ export default function MapPage() {
                 <Toggle checked={layers.fleet} onChange={toggle('fleet')} label="Fleet positions" />
                 <Toggle checked={layers.population} onChange={toggle('population')} label="Population distribution" />
                 <Toggle checked={layers.comms} onChange={toggle('comms')} label="Offline / intermittent posts" />
-                <Toggle checked={layers.regions} onChange={toggle('regions')} label="Region zones" />
+                <Toggle checked={layers.regions} onChange={toggle('regions')} label="District boundaries (OSM)" />
               </div>
             </Popover>
           </div>
@@ -122,7 +116,7 @@ export default function MapPage() {
           <Card className="overflow-hidden">
             <div className="relative h-[min(68vh,620px)] min-h-[380px]">
               <BaseMap fit={visible.length ? visible.map((a) => a.community.coordinates) : undefined} flyTo={sel?.community.coordinates ?? null} className="h-full">
-                {layers.regions && Object.entries(REGION_CENTERS).map(([k, v]) => <RegionHalo key={k} center={v.c} radiusKm={v.r} color={C.fgMuted} />)}
+                {layers.regions && <RegionBoundaries regions={scope.global ? undefined : scope.zones} color={C.info} />}
                 {layers.population && visible.map((a) => <PopulationBubble key={`pop-${a.community.id}`} c={a.community} max={maxPop} />)}
                 {layers.floods && env.gauges.filter((g) => g.communityIds.some((id) => visibleIds.has(id))).map((g) => <FloodZone key={`fz-${g.id}`} g={g} h={env.hydroById.get(g.id)!} />)}
                 {layers.roads && env.roads.filter((r) => visibleIds.has(r.communityId)).map((r) => {

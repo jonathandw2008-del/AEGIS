@@ -34,14 +34,16 @@ export default function EnvironmentPage() {
   const restricted = roads.filter((r) => r.mode === 'road' && r.status === 'restricted').length;
   const infra = env.infrastructure.filter((r) => scope.inScope(r.communityId));
   const verifiedInfra = infra.filter((r) => r.status === 'verified').length;
+  // Honest labelling: weather is LIVE only when a real feed (Open-Meteo) supplied it; rivers and roads remain simulated.
+  const weatherSource = weather.some((x) => x.w.source === 'LIVE') ? 'LIVE' : weather.some((x) => x.w.source === 'STALE') ? 'STALE' : null;
 
   return (
     <>
       <PageHeader
         eyebrow={role.id === 'coordinator' ? `Roads, floods & weather · ${scope.zones.join(' & ')}` : role.readOnly ? 'Weather & hydrological risk · read-only' : 'Environmental Intelligence'}
         title="Weather, hydrology & infrastructure"
-        description="Simulated weather and river-gauge data plus field-verified infrastructure reports. These feed route feasibility, effective lead times, demand and shortage risk."
-        actions={<SourceTag source={offline ? 'CACHED' : 'SIMULATED'} />}
+        description={`${weatherSource === 'LIVE' ? 'Live Open-Meteo weather forecasts, simulated' : weatherSource === 'STALE' ? 'Open-Meteo weather (last fetch is stale), simulated' : 'Simulated weather and'} river-gauge data plus field-verified infrastructure reports. These feed route feasibility, effective lead times, demand and shortage risk.`}
+        actions={offline ? <SourceTag source="CACHED" /> : weatherSource ? <span className="flex items-center gap-1.5" title="Weather · rivers and roads"><SourceTag source={weatherSource} /><SourceTag source="SIMULATED" /></span> : <SourceTag source="SIMULATED" />}
       />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <KpiCard index={0} label="Peak disruption" value={Math.round(maxDis.w.disruption * 100)} format={(n) => `${Math.round(n)}%`} icon={<CloudRain className="size-4" />} tone={maxDis.w.disruption >= 0.6 ? 'critical' : 'warning'} hint={maxDis.a.community.name} />
@@ -57,14 +59,14 @@ export default function EnvironmentPage() {
         {tab === 'hydro' && <HydroTab />}
         {tab === 'infrastructure' && <InfraTab />}
       </div>
-      <p className="mt-4 text-[11px] text-fg-subtle">Weather and river levels are deterministic simulated series for the fictional operating area, not a live meteorological feed. Field observations from verified reports override simulated readings and are labelled MANUAL.</p>
+      <p className="mt-4 text-[11px] text-fg-subtle">{weatherSource ? 'Weather comes from the Open-Meteo forecast API for each locality (a public model forecast, not IMD observations); river levels are deterministic simulated series, not CWC observations.' : 'Weather and river levels are deterministic simulated series for the four Assam districts, not IMD or CWC observations.'} River gauges are model gauges with demo thresholds (not CWC danger levels); access routes are schematic, not OpenStreetMap road geometry. Field observations from verified reports override simulated readings and are labelled MANUAL.</p>
     </>
   );
 }
 
 function WeatherTab() {
   const { env, assessments } = useModel();
-  const [cid, setCid] = useState('c-tamsin');
+  const [cid, setCid] = useState('c-gogamukh');
   const a = assessments.find((x) => x.community.id === cid) ?? assessments[0];
   const w = env.weather.get(a.community.id)!;
   const series = [{ day: 0, label: 'Today', rainfallMm: w.rainfallMm, tMax: w.tempC, tMin: w.tempC, windKph: w.windKph, disruption: Math.round(w.disruption * 100) },
@@ -121,7 +123,7 @@ function WeatherTab() {
         </Card>
       </div>
       <Card>
-        <CardHeader title="Conditions by location" subtitle="Sorted by disruption. Disruption combines rainfall, wind, visibility and snow." icon={<Gauge className="size-4" />} />
+        <CardHeader title="Conditions by location" subtitle="Sorted by disruption. Disruption combines rainfall, wind and visibility (fog)." icon={<Gauge className="size-4" />} />
         <DataTable className="mt-3" rows={rows} columns={columns} rowKey={(r) => r.a.community.id} onRowClick={(r) => { setCid(r.a.community.id); window.scrollTo({ top: 0, behavior: 'smooth' }); }} selectedKey={cid} initialSort={{ key: 'dis', dir: 'desc' }} pageSize={12} />
       </Card>
     </div>

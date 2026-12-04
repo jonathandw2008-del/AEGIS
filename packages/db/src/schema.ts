@@ -25,6 +25,7 @@ export const operators = pgTable('operators', {
   email: text('email').notNull(),
   role: text('role').notNull(),
   status: text('status').notNull().default('active'),
+  availability: text('availability').notNull().default('available'),
   lastSignInAt: ts('last_sign_in_at'),
   version: integer('version').notNull().default(1),
   updatedAt: ts('updated_at').notNull().default(sql`now()`),
@@ -35,12 +36,27 @@ export const operatorZones = pgTable('operator_zones', {
   region: text('region').notNull(),
 }, (t) => [primaryKey({ columns: [t.operatorId, t.region] })]);
 
+/** Operational regions (Assam districts). Geography columns (hq, boundary) are managed by SQL migration 0002. */
+export const regions = pgTable('regions', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull().unique(),
+  state: text('state').notNull(),
+  headquarters: text('headquarters').notNull(),
+  hqSource: text('hq_source').notNull(),
+  boundarySource: text('boundary_source'),
+  active: boolean('active').notNull().default(true),
+  createdAt: ts('created_at').notNull().default(sql`now()`),
+  updatedAt: ts('updated_at').notNull().default(sql`now()`),
+});
+
 /** Reference data used by the vehicle row-level-security rule. */
 export const vehicles = pgTable('vehicles', {
   id: text('id').primaryKey(),
   homeDepotId: text('home_depot_id').notNull(),
   mode: text('mode').notNull(),
   callsign: text('callsign').notNull(),
+  /** District of the home depot (FK regions.name, migration 0002). */
+  region: text('region'),
 });
 
 /* ---------- shared operational world ---------- */

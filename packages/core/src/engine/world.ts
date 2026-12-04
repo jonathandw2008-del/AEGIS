@@ -1,6 +1,6 @@
 import type {
-  AlertStateRecord, Allocation, AllocationRequest, CentralStock, Coefficients, Community, Delivery, FieldReport, RecommendationDecision,
-  ResourceCategory, Thresholds, VehicleState, ObservedWeather, ObservedGauge,
+  AlertStateRecord, Allocation, AllocationRequest, CentralStock, DepotStock, Coefficients, Community, Delivery, FieldReport, RecommendationDecision,
+  ResourceCategory, Thresholds, VehicleState, ObservedWeather, ObservedGauge, InventoryLedgerEntry,
 } from '../types/index';
 import type { Operator } from '../auth/roles';
 import { DEMO_OPERATORS } from '../auth/roles';
@@ -20,6 +20,7 @@ export interface World {
   allocationRequests: AllocationRequest[];
   communities: Community[];
   centralStock: CentralStock[];
+  depotStock: DepotStock[];
   allocations: Allocation[];
   deliveries: Delivery[];
   reports: FieldReport[];
@@ -33,14 +34,16 @@ export interface World {
   roadOverrides: Record<string, RoadOverride>;
   alertStates: Record<string, AlertStateRecord>;
   decisions: RecommendationDecision[];
+  /** Inventory history: every change to depot or community stock levels. */
+  inventoryLedger: InventoryLedgerEntry[];
   /** External feed readings (server ingestion; empty in demo mode). */
   observedWeather: Record<string, ObservedWeather>;
   observedGauges: Record<string, ObservedGauge>;
 }
 
 export const WORLD_KEYS = [
-  'operators', 'allocationRequests', 'communities', 'centralStock', 'allocations', 'deliveries', 'reports', 'coefficients', 'categories',
-  'thresholds', 'simulatedDays', 'seq', 'vehicleState', 'roadOverrides', 'alertStates', 'decisions', 'observedWeather', 'observedGauges',
+  'operators', 'allocationRequests', 'communities', 'centralStock', 'depotStock', 'allocations', 'deliveries', 'reports', 'coefficients', 'categories',
+  'thresholds', 'simulatedDays', 'seq', 'vehicleState', 'roadOverrides', 'alertStates', 'decisions', 'inventoryLedger', 'observedWeather', 'observedGauges',
 ] as const satisfies readonly (keyof World)[];
 
 export const DEFAULT_THRESHOLDS: Thresholds = { criticalDays: 3, warningDays: 10, targetCoverageDays: 21, forecastHorizon: 30 };
@@ -54,9 +57,14 @@ export function pickWorld<T extends World>(s: T): World {
 /** Fresh demo world (also used to seed the database). */
 export function seedWorld(): World & { events: ReturnType<typeof createSeedData>['events'] } {
   const s = createSeedData();
+  const operators = clone(DEMO_OPERATORS);
+  const region = new Map(s.communities.map((c) => [c.id, c.region]));
+  // Each delivery is a task of the field operator assigned to its district.
+  const owner = (cid: string) => operators.find((o) => o.roleId === 'coordinator' && o.status === 'active' && o.zones.includes(region.get(cid)!))?.id ?? null;
   return {
     ...s,
-    operators: clone(DEMO_OPERATORS),
+    deliveries: s.deliveries.map((d) => ({ ...d, assignedOperatorId: owner(d.communityId), confirmation: null, verification: null })),
+    operators,
     allocationRequests: [],
     coefficients: clone(DEFAULT_COEFFICIENTS),
     categories: clone(RESOURCE_CATEGORIES),
@@ -67,6 +75,7 @@ export function seedWorld(): World & { events: ReturnType<typeof createSeedData>
     roadOverrides: {},
     alertStates: {},
     decisions: [],
+    inventoryLedger: [],
     observedWeather: {},
     observedGauges: {},
   };
@@ -75,8 +84,8 @@ export function seedWorld(): World & { events: ReturnType<typeof createSeedData>
 /** World with no entities (base for rebuilding from database rows). */
 export function emptyWorld(): World {
   return {
-    operators: [], allocationRequests: [], communities: [], centralStock: [], allocations: [], deliveries: [], reports: [],
+    operators: [], allocationRequests: [], communities: [], centralStock: [], depotStock: [], allocations: [], deliveries: [], reports: [],
     coefficients: clone(DEFAULT_COEFFICIENTS), categories: clone(RESOURCE_CATEGORIES), thresholds: { ...DEFAULT_THRESHOLDS },
-    simulatedDays: 0, seq: 1, vehicleState: {}, roadOverrides: {}, alertStates: {}, decisions: [], observedWeather: {}, observedGauges: {},
+    simulatedDays: 0, seq: 1, vehicleState: {}, roadOverrides: {}, alertStates: {}, decisions: [], inventoryLedger: [], observedWeather: {}, observedGauges: {},
   };
 }

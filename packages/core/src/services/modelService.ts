@@ -1,5 +1,5 @@
 import type {
-  AlertStateRecord, CentralStock, Coefficients, Community, CommunityAssessment, Delivery, FieldReport, ResourceCategory, ResourceKey,
+  AlertStateRecord, CentralStock, DepotStock, Coefficients, Community, CommunityAssessment, Delivery, FieldReport, ResourceCategory, ResourceKey,
   Thresholds, VehicleState, ObservedWeather, ObservedGauge,
 } from '../types/index';
 import { DEPOTS, VEHICLES } from '../data/depots';
@@ -23,6 +23,8 @@ export interface ModelState {
   categories: ResourceCategory[];
   thresholds: Thresholds;
   centralStock: CentralStock[];
+  /** Per-district depot stock; when present, recommendations are limited by the serving depot. */
+  depotStock?: DepotStock[];
   roadOverrides: Record<string, RoadOverride>;
   simulatedDays: number;
   vehicleState: Record<string, VehicleState>;
@@ -42,7 +44,7 @@ export function runCore(s: Omit<ModelState, 'vehicleState' | 'alertStates'>) {
   });
   const assessments: CommunityAssessment[] = s.communities.map((c) => assessCommunity(c, inputs, pendingByCommunity.get(c.id) ?? 0));
   const byId = new Map(assessments.map((a) => [a.community.id, a]));
-  const recommendations = buildRecommendations(assessments, s.centralStock, s.categories, s.thresholds);
+  const recommendations = buildRecommendations(assessments, s.centralStock, s.categories, s.thresholds, s.depotStock);
   const networkDemand = {} as Record<ResourceKey, number>;
   s.categories.forEach((c) => (networkDemand[c.key] = assessments.reduce((sum, a) => sum + a.dailyDemand[c.key], 0)));
   const forecasts = assessments.flatMap((a) => Object.values(a.forecasts));

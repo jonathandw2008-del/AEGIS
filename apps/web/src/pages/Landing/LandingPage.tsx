@@ -16,6 +16,7 @@ import { useAppStore } from '@/store/useAppStore';
 import { useCountUp } from '@/hooks/useCountUp';
 import { naiveDemand } from '@/services/populationService';
 import { fmt, fmtCompact, fmtDays } from '@/utils/format';
+import { REGION_DEFS } from '@/data/regions';
 import { cn } from '@/utils/cn';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -138,7 +139,7 @@ function Hero() {
             ))}
           </h1>
           <p className="hero-fade mt-6 max-w-xl text-base leading-relaxed text-fg-muted sm:text-lg">
-            AEGIS predicts shortages before they become emergencies and allocates essential supplies by what each remote community{' '}
+            AEGIS predicts shortages before they become emergencies and allocates essential supplies by what each community{' '}
             <span className="text-fg">actually needs</span>: its children, elderly residents, medical needs, accessibility and urgency. Population size alone is not enough.
           </p>
           <div className="hero-fade mt-8 flex flex-wrap gap-3">
@@ -203,8 +204,8 @@ function Solution() {
   const { byId } = useModel();
   const coefficients = useAppStore((s) => s.coefficients);
   const cat = useCategory();
-  const a = byId.get('c-ambervale');
-  const b = byId.get('c-ironfell');
+  const a = byId.get('c-silapathar');
+  const b = byId.get('c-sonapur');
   const pillars = [
     { icon: Users, title: 'Population intelligence', body: 'Demographic composition is turned into requirements per resource category, using transparent and configurable coefficients.' },
     { icon: Activity, title: 'Predictive analytics', body: 'Rule-based depletion forecasts weigh stock, lead time, vulnerability, criticality, accessibility and verified reports.' },
@@ -324,8 +325,8 @@ function HowItWorks() {
 /* ------------------------------------------------------------------ FEATURES (bento) */
 function Features() {
   const { env, alerts, telemetry } = useModel();
-  const tamsin = env.hydroById.get('g-tamsin');
-  const gauge = env.gauges.find((g) => g.id === 'g-tamsin');
+  const tamsin = env.hydroById.get('g-jiadhal');
+  const gauge = env.gauges.find((g) => g.id === 'g-jiadhal');
   const topAlerts = alerts.filter((a) => a.status !== 'resolved').slice(0, 3);
   const fleet = telemetry.slice(0, 3);
   return (
@@ -490,18 +491,20 @@ function LivePreview() {
 
 /* ------------------------------------------------------------------ IMPACT */
 function Impact() {
+  const communityCount = useAppStore((s) => s.communities.length);
+  const fieldOperators = useAppStore((s) => s.operators.filter((o) => o.roleId === 'coordinator' && o.status === 'active').length);
   const stats = [
-    { v: 240, suffix: '+', label: 'Remote communities monitored' },
-    { v: 1.8, suffix: 'M', label: 'Essential supply units distributed', dec: 1 },
-    { v: 3400, suffix: '', label: 'Potential shortages identified early' },
-    { v: 32, suffix: '%', label: 'Delivery efficiency improvement' },
+    { v: REGION_DEFS.length, suffix: '', label: 'Assam districts configured' },
+    { v: communityCount, suffix: '', label: 'Service clusters at real localities' },
+    { v: fieldOperators, suffix: '', label: 'Region-assigned field operators' },
+    { v: 3, suffix: '', label: 'Forecast horizons (3 · 7 · 14 days)' },
   ];
   return (
     <section className="relative border-y border-line py-20">
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
         <div className="reveal mb-10 flex flex-wrap items-end justify-between gap-4">
-          <h2 className="max-w-xl text-3xl font-bold tracking-tight sm:text-4xl">Designed for measurable impact</h2>
-          <p className="flex items-center gap-2 text-xs text-fg-subtle"><DemoTag>Illustrative</DemoTag>Illustrative demo metrics for a scaled deployment, not real-world results.</p>
+          <h2 className="max-w-xl text-3xl font-bold tracking-tight sm:text-4xl">Configured for Assam</h2>
+          <p className="flex items-center gap-2 text-xs text-fg-subtle"><DemoTag>Configuration</DemoTag>Counts of the configured operating area, not outcome claims.</p>
         </div>
         <div className="reveal-stagger grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line lg:grid-cols-4">
           {stats.map((s) => <Stat key={s.label} {...s} />)}
@@ -567,7 +570,7 @@ function Footer() {
         <div>
           <Logo />
           <p className="mt-4 max-w-xs text-sm leading-relaxed text-fg-muted">Adaptive Essentials &amp; Geographic Intelligence System: predictive, population-centred resource allocation for remote and underserved communities.</p>
-          <p className="mt-4 text-xs text-fg-subtle">Hackathon prototype. Frontend only. All communities, figures and routes are fictional and simulated.</p>
+          <p className="mt-4 text-xs text-fg-subtle">Hackathon prototype. Districts, headquarters and localities are real (OpenStreetMap); population, stock, reports, routes and river levels are simulated.</p>
         </div>
         {cols.map((c) => (
           <div key={c.title}>

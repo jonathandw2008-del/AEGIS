@@ -1,12 +1,13 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import type {
-  ActivityEvent, AlertStateRecord, Allocation, AllocationRequest, AuditLog, CentralStock, Coefficients, Community, Delivery, DeliveryStatus, DemographicGroup,
-  FieldReport, Preferences, Recommendation, RecommendationDecision, ReportStatus, ResourceCategory, ResourceKey, RiskLevel, RoadStatus,
+  ActivityEvent, AlertStateRecord, Allocation, AllocationRequest, AuditLog, CentralStock, DepotStock, Coefficients, Community, Delivery, DeliveryStatus, DemographicGroup,
+  FieldReport, Preferences, Recommendation, RecommendationDecision, InventoryLedgerEntry, ReportStatus, ResourceCategory, ResourceKey, RiskLevel, RoadStatus,
   Session, SyncEvent, Thresholds, VehicleState, ObservedWeather, ObservedGauge,
 } from '@/types';
 import { createCommunities } from '@/data/communities';
 import { createReports } from '@/data/reports';
+import { createSeedData } from '@aegis/core/data/seed';
 import type { RoadOverride } from '@/services/environmentService';
 import { dexieStorage } from '@/services/db';
 import { clearRemote, overwriteRemote, pullFromServer, pushToServer, seedHqEdits, uuid } from '@/services/syncService';
@@ -18,7 +19,7 @@ import { DEMO_OPERATORS, ROLES, roleFromTitle, type Operator, type Permission, t
 import { DEFAULT_THRESHOLDS, clone, pickWorld, seedWorld, type World } from '@aegis/core/engine/world';
 import {
   applyCommand, authorizeIn, tickDeliveriesWorld, type AllocationInput, type AllocationRequestInput, type AuditDraft, type Command, type EngineContext,
-  type EngineResult, type EventDraft,
+  type EngineResult, type EventDraft, type InventoryAdjustInput,
 } from '@aegis/core/engine/engine';
 import { applyChanges, rowsToWorld } from '@aegis/core/engine/entities';
 import type { MeResponse, ServerEvent } from '@aegis/core/contracts/sync';
@@ -47,6 +48,8 @@ export interface AppState {
   allocationRequests: AllocationRequest[];
   communities: Community[];
   centralStock: CentralStock[];
+  /** Stock per district depot (centralStock holds the network totals). */
+  depotStock: DepotStock[];
   allocations: Allocation[];
   deliveries: Delivery[];
   reports: FieldReport[];
@@ -63,6 +66,7 @@ export interface AppState {
   roadOverrides: Record<string, RoadOverride>;
   alertStates: Record<string, AlertStateRecord>;
   decisions: RecommendationDecision[];
+  inventoryLedger: InventoryLedgerEntry[];
   /** External feed readings pulled from the server (empty in demo mode). */
   observedWeather: Record<string, ObservedWeather>;
   observedGauges: Record<string, ObservedGauge>;
@@ -85,17 +89,24 @@ export interface AppState {
   hydrated: boolean;
 
   /** Demo mode: simulated sign-in (no server, no real credentials). */
-  login: (operatorId: string) => ActionResult;
+  /** Demo-mode sign-in (`switched`: after the password was confirmed in the account-switch dialog). */
+  login: (operatorId: string, opts?: { switched?: boolean }) => ActionResult;
   /** Server mode: adopt the operator returned by GET /me after OIDC sign-in, then pull the visible world. */
   startServerSession: (me: MeResponse) => Promise<void>;
   logout: () => void;
   updateSession: (p: Partial<Pick<Session, 'name'>>) => void;
-  updateOperator: (id: string, patch: Partial<Pick<Operator, 'roleId' | 'zones' | 'status'>>) => ActionResult;
+  updateOperator: (id: string, patch: Partial<Pick<Operator, 'roleId' | 'zones' | 'status' | 'availability'>>) => ActionResult;
+  createOperator: (input: { name: string; email: string; roleId: RoleId; zones: Operator['zones'] }) => ActionResult & { operator?: Operator };
+  setAvailability: (availability: Operator['availability']) => ActionResult;
+  /** Field operator confirms receipt (marks the delivery completed with the received quantity). */
+  confirmDelivery: (id: string, receivedQuantity: number, note: string) => ActionResult;
+  /** Administrator verifies a confirmed delivery's completion. */
+  verifyDelivery: (id: string, note: string) => ActionResult;
   requestAllocation: (r: AllocationRequestInput) => ActionResult;
   reviewAllocationRequest: (id: string, decision: 'approved' | 'declined', note: string, opts?: { quantity?: number; vehicleId?: string | null; routeId?: string; etaHours?: number; score?: number; risk?: RiskLevel }) => ActionResult;
   withdrawAllocationRequest: (id: string) => ActionResult;
   /** Permission check (null = allowed). The same rule runs on the server in server mode. */
-  authorize: (perm: Permission, target?: { communityId?: string | null; vehicleId?: string | null }) => string | null;
+  authorize: (perm: Permission, target?: { communityId?: string | null; vehicleId?: string | null; depotId?: string | null }) => string | null;
 
   confirmAllocation: (a: AllocationInput) => { ok: true; allocation: Allocation } | { ok: false; error: string };
   cancelAllocation: (id: string) => { ok: boolean; error?: string };
@@ -130,6 +141,8 @@ export interface AppState {
   setInventory: (communityId: string, resource: ResourceKey, qty: number) => void;
   advanceDays: (days: number) => void;
   receiveCentralIncoming: (key: ResourceKey) => void;
+  adjustInventory: (input: InventoryAdjustInput) => ActionResult;
+  setStockThreshold: (depotId: string, resource: ResourceKey, minThreshold: number, reason: string) => ActionResult;
 
   setCoefficient: (g: DemographicGroup, r: ResourceKey, v: number) => void;
   resetCoefficients: () => void;
@@ -260,13 +273,14 @@ export const useAppStore = create<AppState>()(
           return authorizeIn(st, { operatorId: st.session?.operatorId ?? null, roleId: st.session?.roleId ?? null }, perm, target);
         },
 
-        login: (operatorId) => {
+        login: (operatorId, opts) => {
           if (SERVER_MODE) return { ok: false, error: 'Use single sign-on to access the live AEGIS server.' };
           const op = get().operators.find((o) => o.id === operatorId);
           if (!op) return { ok: false, error: 'Unknown demo account.' };
           if (op.status === 'suspended') return { ok: false, error: 'This account is suspended. An administrator can reactivate it in Operators & Access.' };
           if (op.roleId === 'coordinator' && !op.zones.length) return { ok: false, error: 'No operational zones are assigned to this coordinator yet.' };
           const now = new Date().toISOString();
+          const from = get().session;
           set((s) => ({
             session: {
               operatorId: op.id, roleId: op.roleId, name: op.name, email: op.email, role: ROLES[op.roleId].title,
@@ -274,7 +288,8 @@ export const useAppStore = create<AppState>()(
             },
             operators: s.operators.map((o) => (o.id === op.id ? { ...o, lastSignInAt: now } : o)),
           }));
-          record('Signed in', 'access', op.id, `${op.name} signed in as ${ROLES[op.roleId].label}${op.zones.length ? ` (${op.zones.join(', ')})` : ''} — simulated authentication`);
+          if (opts?.switched && from) record('Account switched', 'access', op.id, `${from.name} (${ROLES[from.roleId].label}) → ${op.name} (${ROLES[op.roleId].label}${op.zones.length ? `, ${op.zones.join(', ')}` : ''}) — password verified (browser demo mode)`);
+          else record('Signed in', 'access', op.id, `${op.name} signed in as ${ROLES[op.roleId].label}${op.zones.length ? ` (${op.zones.join(', ')})` : ''} — simulated authentication`);
           return { ok: true };
         },
 
@@ -306,6 +321,13 @@ export const useAppStore = create<AppState>()(
         },
 
         updateOperator: (id, patch) => result(run({ name: 'operator.update', input: { id, patch } })),
+        createOperator: (input) => {
+          const r = run<Operator>({ name: 'operator.create', input });
+          return r.ok ? { ok: true, operator: r.data } : { ok: false, error: r.denied ? 'Access denied.' : r.error };
+        },
+        setAvailability: (availability) => result(run({ name: 'profile.update', input: { availability } })),
+        confirmDelivery: (id, receivedQuantity, note) => result(run({ name: 'delivery.updateStatus', input: { id, status: 'completed', receivedQuantity, note } })),
+        verifyDelivery: (id, note) => result(run({ name: 'delivery.verify', input: { id, note } })),
         requestAllocation: (r) => result(run({ name: 'allocation.request', input: r })),
         reviewAllocationRequest: (id, decision, note, opts = {}) => result(run({ name: 'allocation.review', input: { id, decision, note, opts } })),
         withdrawAllocationRequest: (id) => result(run({ name: 'allocation.withdraw', input: { id } })),
@@ -372,11 +394,11 @@ export const useAppStore = create<AppState>()(
             if (err) { toast.error('Access denied', err); return; }
             await seedHqEdits([
               { key: 'report:FR-1041', value: { status: 'needs_evidence', note: 'HQ: request a tank gauge reading before verifying' }, currentVersion: st.syncedVersions['report:FR-1041'] ?? 0 },
-              { key: 'inventory:c-kestrel:water', value: 900, currentVersion: st.syncedVersions['inventory:c-kestrel:water'] ?? 0 },
+              { key: 'inventory:c-tingkhong:water', value: 900, currentVersion: st.syncedVersions['inventory:c-tingkhong:water'] ?? 0 },
             ]);
           }
           set({ simulatedOffline: on, crisisMode: on && crisis });
-          record(on ? (crisis ? 'Offline crisis drill started' : 'Offline mode enabled') : 'Back online', 'sync', st.deviceId, on ? (crisis ? `Connectivity cut; HQ edits FR-1041 and Kestrel Ridge water stock meanwhile${SERVER_MODE ? '' : ' (simulated)'}` : 'Working from the local cache') : 'Connectivity restored');
+          record(on ? (crisis ? 'Offline crisis drill started' : 'Offline mode enabled') : 'Back online', 'sync', st.deviceId, on ? (crisis ? `Connectivity cut; HQ edits FR-1041 and Tingkhong water stock meanwhile${SERVER_MODE ? '' : ' (simulated)'}` : 'Working from the local cache') : 'Connectivity restored');
           get().pushEvent({ kind: 'system', title: on ? (crisis ? 'Offline crisis drill started' : 'Offline mode (simulated)') : 'Back online', detail: on ? 'All modules now run on cached data; changes are queued with timestamps.' : 'Syncing queued changes with HQ.', tone: on ? 'warning' : 'success', link: '/dashboard/sync' });
           if (!on && get().autoSync) void get().runSync();
         },
@@ -533,6 +555,8 @@ export const useAppStore = create<AppState>()(
         setInventory: (communityId, resource, qty) => voidRun({ name: 'inventory.set', input: { communityId, resource, qty } }),
         advanceDays: (days) => voidRun({ name: 'sim.advanceDays', input: { days } }),
         receiveCentralIncoming: (key) => voidRun({ name: 'central.receiveIncoming', input: { key } }),
+        adjustInventory: (input) => result(run({ name: 'inventory.adjust', input })),
+        setStockThreshold: (depotId, resource, minThreshold, reason) => result(run({ name: 'inventory.threshold', input: { depotId, resource, minThreshold, reason } })),
 
         setCoefficient: (group, resource, value) => voidRun({ name: 'settings.coefficient', input: { group, resource, value } }),
         resetCoefficients: () => voidRun({ name: 'settings.resetCoefficients', input: {} }),
@@ -561,7 +585,7 @@ export const useAppStore = create<AppState>()(
     },
     {
       name: SERVER_MODE ? 'aegis-server-state' : 'aegis-demo-state',
-      version: 4,
+      version: 7,
       storage: createJSONStorage(() => dexieStorage),
       partialize: (s) => {
         const { browserOnline: _b, syncing: _s, hydrated: _h, ...rest } = s;
@@ -599,6 +623,26 @@ export const useAppStore = create<AppState>()(
           p.syncScope = null;
           p.observedWeather = {};
           p.observedGauges = {};
+        }
+        if (version < 5) {
+          // v4 → v5: the operating area moved from fictional regions to four Assam districts. The cached world refers
+          // to retired communities, regions and accounts, so it is replaced by the new seed (server mode re-pulls).
+          const fresh = seedState();
+          const keep = p.session && fresh.operators.some((o) => o.id === p.session!.operatorId) ? p.session : null;
+          Object.assign(p, fresh, { session: keep });
+        }
+        if (version < 6) {
+          // v5 → v6: inventory history (ledger) collection.
+          p.inventoryLedger = p.inventoryLedger ?? [];
+        }
+        if (version < 7) {
+          // v6 → v7: stock is held per district depot. Seed the depot rows and make the network totals match them;
+          // server mode re-pulls everything from the API.
+          const fresh = createSeedData();
+          p.depotStock = fresh.depotStock;
+          p.centralStock = fresh.centralStock;
+          p.syncCursor = null;
+          p.syncScope = null;
         }
         return p as AppState;
       },

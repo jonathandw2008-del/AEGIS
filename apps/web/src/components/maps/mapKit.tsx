@@ -1,13 +1,15 @@
 import { useEffect, useMemo, type ReactNode } from 'react';
 import L from 'leaflet';
-import { MapContainer, Marker, Polyline, TileLayer, Tooltip, useMap, Circle } from 'react-leaflet';
+import { MapContainer, Marker, Polyline, TileLayer, Tooltip, useMap, Circle, GeoJSON } from 'react-leaflet';
+import { REGION_BOUNDARIES } from '@/data/regionBoundaries';
+import { OPERATING_AREA, REGION_BY_NAME } from '@/data/regions';
 import type { Community, Delivery, Depot, FleetTelemetry, HydrologicalRisk, RiskLevel, RiverGauge, RoadState, Vehicle, WeatherObservation } from '@/types';
 import { simulatedRoute, pointAlong, type LatLng } from '@/utils/geo';
 import { hashString } from '@/utils/random';
 import { C } from '@/utils/tokens';
 import { cn } from '@/utils/cn';
 
-export const MAP_CENTER: LatLng = [30.72, 78.95];
+export const MAP_CENTER: LatLng = OPERATING_AREA.center;
 
 export function routeFor(from: LatLng, to: LatLng, key: string): LatLng[] {
   const bend = ((hashString(key) % 100) / 100 - 0.5) * 0.5;
@@ -82,15 +84,15 @@ function InvalidateOnResize() {
 export function BaseMap({ children, fit, flyTo, className, scrollWheelZoom = true }: { children?: ReactNode; fit?: LatLng[]; flyTo?: LatLng | null; className?: string; scrollWheelZoom?: boolean }) {
   return (
     <div className={cn('aegis-map relative isolate overflow-hidden', className)}>
-      <MapContainer center={MAP_CENTER} zoom={8} minZoom={6} maxZoom={14} scrollWheelZoom={scrollWheelZoom} className="h-full w-full" attributionControl>
-        <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · Simulated AEGIS overlay' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
+      <MapContainer center={MAP_CENTER} zoom={7} minZoom={6} maxZoom={14} scrollWheelZoom={scrollWheelZoom} className="h-full w-full" attributionControl>
+        <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · District boundaries © OpenStreetMap (ODbL) · Simulated AEGIS overlay' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
         <InvalidateOnResize />
         {fit && <FitBounds points={fit} />}
         {flyTo !== undefined && <FlyTo target={flyTo} />}
         {children}
       </MapContainer>
       <div className="pointer-events-none absolute left-14 top-3 z-[500] rounded-sm border border-dashed border-line-strong bg-canvas/80 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-fg-subtle backdrop-blur">
-        Simulated locations & routes
+        OSM district boundaries · simulated data & routes
       </div>
     </div>
   );
@@ -136,6 +138,22 @@ export function VehicleMarker({ points, delivery, onSelect, label }: { points: L
     <Marker position={pos} icon={icon} zIndexOffset={900} eventHandlers={{ click: () => onSelect?.(delivery.id) }} title={label}>
       <Tooltip direction="top" offset={[0, -10]} className="aegis-tooltip">{label}</Tooltip>
     </Marker>
+  );
+}
+
+/** Verified district boundaries (OpenStreetMap relations, simplified). Optionally limited to some districts. */
+export function RegionBoundaries({ regions, color }: { regions?: string[]; color: string }) {
+  const data = useMemo(() => (regions ? { ...REGION_BOUNDARIES, features: REGION_BOUNDARIES.features.filter((f) => regions.includes(f.properties.region)) } : REGION_BOUNDARIES), [regions]);
+  return (
+    <GeoJSON
+      key={regions?.join('|') ?? 'all'}
+      data={data as GeoJSON.FeatureCollection}
+      style={{ color, weight: 2, opacity: 0.85, fillColor: color, fillOpacity: 0.06, dashArray: '6 4', className: 'aegis-boundary' }}
+      onEachFeature={(f, layer) => {
+        const def = REGION_BY_NAME.get(f.properties?.region);
+        layer.bindTooltip(`${f.properties?.region}${def ? ` · HQ ${def.headquarters}` : ''} · OSM ${f.properties?.osmRelation ?? ''}`, { sticky: true });
+      }}
+    />
   );
 }
 

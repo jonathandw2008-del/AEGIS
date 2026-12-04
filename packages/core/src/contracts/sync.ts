@@ -34,7 +34,8 @@ export interface PullResponse {
 }
 
 /** Server operator profile (never includes credentials). */
-export type PublicOperator = Omit<Operator, 'password'> & { password: '' };
+/** Operator as exposed by the API (credentials are never part of an operator record). */
+export type PublicOperator = Operator;
 
 export interface MeResponse {
   operator: PublicOperator;

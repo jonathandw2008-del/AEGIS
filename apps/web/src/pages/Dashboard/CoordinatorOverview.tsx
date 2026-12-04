@@ -5,8 +5,10 @@ import {
 } from 'lucide-react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Card, CardHeader, KpiCard, Badge, RiskBadge, SeverityBadge, RoadBadge, SourceTag, EmptyState, SidePanel, LinkButton } from '@/components/common';
-import { BaseMap, CommunityMarker, DepotMarker, DeliveryRoute, GaugeMarker, RoadLayer, TelemetryMarker, MapLegend } from '@/components/maps/mapKit';
+import { BaseMap, CommunityMarker, DepotMarker, DeliveryRoute, GaugeMarker, RoadLayer, TelemetryMarker, MapLegend, RegionBoundaries } from '@/components/maps/mapKit';
+import { C } from '@/utils/tokens';
 import { CommunityDetail, CommunityDetailActions } from '@/components/dashboard/CommunityDetail';
+import { DepotInventoryButton } from '@/components/inventory/InventoryEditor';
 import { routePolyline } from '@/services/telemetryService';
 import { deliveryRoad } from '@/services/routeService';
 import { ACTIVE_DELIVERY } from '@/services/predictionService';
@@ -16,6 +18,7 @@ import { useSyncStatus } from '@/hooks/useConnectivity';
 import { useAppStore } from '@/store/useAppStore';
 import { DEPOTS, VEHICLES } from '@/data/depots';
 import { REPORT_CATEGORY_LABELS } from '@/data/reports';
+import { REGION_BY_NAME } from '@/data/regions';
 import { fmt, fmtCompact, timeAgo } from '@/utils/format';
 import { cn } from '@/utils/cn';
 
@@ -49,11 +52,12 @@ export default function CoordinatorOverview() {
 
   const tasks = useMemo<Task[]>(() => {
     const t: Task[] = [];
+    deliveries.filter((d) => d.assignedOperatorId === session?.operatorId && (d.status === 'in_transit' || d.status === 'delayed')).forEach((d) => t.push({ id: `cnf-${d.id}`, tone: 'info', title: `Confirm delivery ${d.id} at ${name(d.communityId)}`, detail: `${fmt(d.quantity)} ${cat(d.resource).unit} ${cat(d.resource).shortName.toLowerCase()} — record the received quantity on arrival.`, to: `/dashboard/routes?d=${d.id}`, cta: 'Confirm', icon: Truck }));
     blocked.forEach((v) => {
       const d = deliveries.find((x) => x.id === v.deliveryId);
       if (d) t.push({ id: `blk-${d.id}`, tone: 'critical', title: `Reroute ${d.id} to ${name(d.communityId)}`, detail: v.etaHours === null ? 'Current route is closed — choose an alternative.' : 'Delivery delayed on route.', to: `/dashboard/routes?d=${d.id}`, cta: 'Reroute', icon: RouteIcon });
     });
-    pendingReports.slice(0, 4).forEach((r) => t.push({ id: `rep-${r.id}`, tone: r.priority === 'critical' || r.priority === 'high' ? 'warning' : 'info', title: `Verify ${r.id}: ${r.title}`, detail: `${REPORT_CATEGORY_LABELS[r.category]} · ${name(r.communityId)} · ${timeAgo(r.submittedAt)}`, to: `/dashboard/verification?r=${r.id}`, cta: 'Review', icon: ShieldCheck }));
+    zoneReports.filter((r) => r.status === 'needs_evidence').slice(0, 4).forEach((r) => t.push({ id: `rep-${r.id}`, tone: 'warning', title: `Evidence requested for ${r.id}: ${r.title}`, detail: `${REPORT_CATEGORY_LABELS[r.category]} · ${name(r.communityId)} · the administrator needs more evidence`, to: `/dashboard/verification?r=${r.id}`, cta: 'View', icon: ShieldCheck }));
     criticalPairs
       .filter((f) => !f.incoming && !requests.some((r) => r.status === 'pending' && r.communityId === f.communityId && r.resource === f.resource))
       .slice(0, 4)
@@ -61,7 +65,7 @@ export default function CoordinatorOverview() {
     if (sync.conflicts) t.push({ id: 'sync', tone: 'critical', title: `${sync.conflicts} sync conflict(s)`, detail: 'HQ changed records you edited offline.', to: '/dashboard/sync', cta: 'Resolve', icon: RefreshCcw });
     assessments.filter((a) => a.community.comms.status === 'offline').forEach((a) => t.push({ id: `comms-${a.community.id}`, tone: 'warning', title: `No contact with ${a.community.name}`, detail: `Last contact ${timeAgo(a.community.comms.lastContactAt)} — send a field check.`, to: '/dashboard/field', cta: 'Report', icon: ClipboardPen }));
     return t;
-  }, [blocked, deliveries, pendingReports, criticalPairs, requests, sync.conflicts, assessments, name, cat]);
+  }, [session?.operatorId, blocked, deliveries, zoneReports, criticalPairs, requests, sync.conflicts, assessments, name, cat]);
 
   const routeLines = active.map((d) => {
     const c = byId.get(d.communityId)!.community;
@@ -70,13 +74,14 @@ export default function CoordinatorOverview() {
   });
   const sel = selected ? byId.get(selected) : null;
   const zoneLabel = scope.zones.join(' & ');
+  const hqs = scope.zones.map((z) => REGION_BY_NAME.get(z)?.headquarters).filter(Boolean).join(', ');
 
   return (
     <>
       <PageHeader
         eyebrow={`${role.portal} · ${zoneLabel}`}
-        title={`Zone operations — ${session?.name.split(' ')[0] ?? 'Coordinator'}`}
-        description={`Field picture for your assigned zones: ${assessments.length} communities. Submit reports, verify local intelligence, track deliveries and raise supply requests for administrator approval.`}
+        title={`District operations — ${zoneLabel || 'no district assigned'}`}
+        description={`${session?.name ?? 'Field operator'} · ${zoneLabel ? `${zoneLabel} district, Assam (HQ ${hqs})` : 'Ask an administrator to assign a district'}: ${assessments.length} communities. Submit reports, verify local intelligence, track deliveries and raise supply requests for administrator approval.`}
         actions={
           <>
             <LinkButton to="/dashboard/field" variant="secondary" size="md" icon={<ClipboardPen className="size-4" />}>Submit field report</LinkButton>
@@ -87,18 +92,19 @@ export default function CoordinatorOverview() {
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <KpiCard index={0} label="Assigned communities" value={assessments.length} icon={<MapPin className="size-4" />} to="/dashboard/map" hint={zoneLabel} />
-        <KpiCard index={1} label="Zone population" value={assessments.reduce((s, a) => s + a.community.population, 0)} format={(n) => fmtCompact(n)} icon={<Users className="size-4" />} to="/dashboard/population" hint={`${fmt(assessments.reduce((s, a) => s + a.community.needGroups.chronic + a.community.needGroups.disability, 0))} with chronic / disability needs`} />
+        <KpiCard index={1} label="District population" value={assessments.reduce((s, a) => s + a.community.population, 0)} format={(n) => fmtCompact(n)} icon={<Users className="size-4" />} to="/dashboard/population" hint={`${fmt(assessments.reduce((s, a) => s + a.community.needGroups.chronic + a.community.needGroups.disability, 0))} with chronic / disability needs`} />
         <KpiCard index={2} label="Local critical shortages" value={criticalPairs.length} icon={<AlertTriangle className="size-4" />} tone="critical" to="/dashboard/prediction" hint={`${assessments.filter((a) => a.risk === 'critical').length} critical communities`} />
         <KpiCard index={3} label="Open zone alerts" value={openAlerts.length} icon={<BellRing className="size-4" />} tone="brand" to="/dashboard/alerts" hint={`${openAlerts.filter((a) => a.status === 'active').length} unacknowledged`} />
-        <KpiCard index={4} label="Zone deliveries" value={active.length} icon={<Truck className="size-4" />} tone="success" to="/dashboard/routes" hint={`${blocked.length} delayed / blocked`} />
-        <KpiCard index={5} label="Reports to verify" value={pendingReports.length} icon={<ShieldCheck className="size-4" />} tone="info" to="/dashboard/verification" hint={`${myRequests.filter((r) => r.status === 'pending').length} supply requests pending`} />
+        <KpiCard index={4} label="District deliveries" value={active.length} icon={<Truck className="size-4" />} tone="success" to="/dashboard/routes" hint={`${blocked.length} delayed / blocked`} />
+        <KpiCard index={5} label="Reports awaiting verification" value={pendingReports.length} icon={<ShieldCheck className="size-4" />} tone="info" to="/dashboard/verification" hint={`${myRequests.filter((r) => r.status === 'pending').length} supply requests pending`} />
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-3">
         <Card className="overflow-hidden xl:col-span-2">
-          <CardHeader title="Zone map" subtitle="Your communities, routes, river gauges and assigned vehicles" icon={<MapPin className="size-4" />} actions={<Link to="/dashboard/map" className="text-xs font-semibold text-brand hover:text-brand-bright">Full map →</Link>} />
+          <CardHeader title="District map" subtitle="Your communities, routes, river gauges and assigned vehicles" icon={<MapPin className="size-4" />} actions={<Link to="/dashboard/map" className="text-xs font-semibold text-brand hover:text-brand-bright">Full map →</Link>} />
           <div className="relative mt-4 h-[400px] border-t border-line">
             <BaseMap fit={assessments.map((a) => a.community.coordinates)} className="h-full">
+              <RegionBoundaries regions={scope.zones} color={C.info} />
               {disrupted.map((r) => { const c = byId.get(r.communityId)!.community; const dep = DEPOTS.find((x) => x.id === c.depotId)!; return <RoadLayer key={r.id} road={r} from={dep.coordinates} to={c.coordinates} onSelect={() => setSelected(r.communityId)} />; })}
               {routeLines.map(({ d, pts }) => <DeliveryRoute key={d.id} points={pts} delivery={d} animate={animateRoutes} onSelect={() => setSelected(d.communityId)} />)}
               {zoneGauges.map((g) => <GaugeMarker key={g.id} g={g} h={env.hydroById.get(g.id)!} />)}
@@ -114,7 +120,7 @@ export default function CoordinatorOverview() {
         <Card className="flex flex-col" data-testid="coordinator-tasks">
           <CardHeader title="Today's priorities" subtitle="Generated from your zone's alerts, reports, deliveries and forecasts" icon={<ClipboardList className="size-4" />} actions={<Badge tone={tasks.some((t) => t.tone === 'critical') ? 'critical' : 'neutral'}>{tasks.length}</Badge>} />
           <ul className="mt-3 max-h-[400px] flex-1 divide-y divide-line/60 overflow-y-auto">
-            {tasks.length === 0 && <EmptyState title="All clear" description="No actions waiting in your zones." />}
+            {tasks.length === 0 && <EmptyState title="All clear" description="No actions waiting in your district." />}
             {tasks.map((t) => (
               <li key={t.id} className="flex items-start gap-3 px-5 py-3">
                 <span className={cn('mt-0.5 grid size-7 shrink-0 place-items-center rounded-md', t.tone === 'critical' ? 'bg-critical/10 text-critical' : t.tone === 'warning' ? 'bg-warning/10 text-warning' : 'bg-info/10 text-info')}><t.icon className="size-3.5" /></span>
@@ -131,7 +137,7 @@ export default function CoordinatorOverview() {
 
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
-          <CardHeader title="Road closures, floods & incidents" subtitle="Disrupted routes and river gauges in your zones" icon={<Construction className="size-4" />} actions={<Link to="/dashboard/environment?tab=infrastructure" className="text-xs font-semibold text-brand hover:text-brand-bright">Roads →</Link>} />
+          <CardHeader title="Road closures, floods & incidents" subtitle="Disrupted routes and river gauges in your district" icon={<Construction className="size-4" />} actions={<Link to="/dashboard/environment?tab=infrastructure" className="text-xs font-semibold text-brand hover:text-brand-bright">Roads →</Link>} />
           <ul className="mt-3 divide-y divide-line/60">
             {disrupted.length === 0 && <li className="px-5 py-6 text-center text-xs text-fg-subtle">All zone roads open.</li>}
             {disrupted.map((r) => {
@@ -160,7 +166,7 @@ export default function CoordinatorOverview() {
         </Card>
 
         <Card>
-          <CardHeader title="Deliveries & assigned vehicles" subtitle="Active deliveries into your zones" icon={<Truck className="size-4" />} actions={<Link to="/dashboard/routes" className="text-xs font-semibold text-brand hover:text-brand-bright">Track →</Link>} />
+          <CardHeader title="Deliveries & assigned vehicles" subtitle="Active deliveries into your district" icon={<Truck className="size-4" />} actions={<Link to="/dashboard/routes" className="text-xs font-semibold text-brand hover:text-brand-bright">Track →</Link>} />
           <ul className="mt-3 divide-y divide-line/60">
             {active.length === 0 && <li className="px-5 py-6 text-center text-xs text-fg-subtle">No active deliveries.</li>}
             {active.map((d) => {
@@ -184,7 +190,7 @@ export default function CoordinatorOverview() {
 
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[1.4fr_1fr]">
         <Card>
-          <CardHeader title="Local inventory" subtitle="Days of stock on hand per community (lowest first) — submit an inventory report to update counts" icon={<ClipboardList className="size-4" />} actions={<Link to="/dashboard/field" className="text-xs font-semibold text-brand hover:text-brand-bright">Update counts →</Link>} />
+          <CardHeader title="Local inventory" subtitle="Days of stock on hand per community (lowest first) — submit an inventory report to update counts; edit your district depot's stock directly" icon={<ClipboardList className="size-4" />} actions={<span className="flex items-center gap-3"><DepotInventoryButton /><Link to="/dashboard/field" className="text-xs font-semibold text-brand hover:text-brand-bright">Update counts →</Link></span>} />
           <div className="relative overflow-x-auto px-2 pb-3 pt-2">
             <table className="w-full min-w-[520px] text-[12px]">
               <thead><tr className="text-left text-[10px] uppercase tracking-wider text-fg-subtle"><th className="px-3 py-2 font-semibold">Community</th>{(['food', 'water', 'medicine', 'fuel'] as const).map((k) => <th key={k} className="px-3 py-2 text-right font-semibold">{cat(k).shortName}</th>)}<th className="px-3 py-2 text-right font-semibold">Risk</th></tr></thead>
@@ -225,12 +231,12 @@ export default function CoordinatorOverview() {
             </div>
           </Card>
           <Card>
-            <CardHeader title="Zone alerts" subtitle="Most severe first" icon={<BellRing className="size-4" />} actions={<Link to="/dashboard/alerts" className="text-xs font-semibold text-brand hover:text-brand-bright">All →</Link>} />
+            <CardHeader title="District alerts" subtitle="Most severe first" icon={<BellRing className="size-4" />} actions={<Link to="/dashboard/alerts" className="text-xs font-semibold text-brand hover:text-brand-bright">All →</Link>} />
             <ul className="mt-3 divide-y divide-line/60">
               {openAlerts.slice(0, 4).map((a) => (
                 <li key={a.id}><Link to={a.link} className="flex items-start gap-3 px-5 py-2.5 hover:bg-elevated/50"><span className="min-w-0 flex-1 truncate text-[12px] font-semibold text-fg">{a.title}</span><SeverityBadge severity={a.severity} /></Link></li>
               ))}
-              {openAlerts.length === 0 && <li className="px-5 py-5 text-center text-xs text-fg-subtle">No open alerts in your zones.</li>}
+              {openAlerts.length === 0 && <li className="px-5 py-5 text-center text-xs text-fg-subtle">No open alerts in your district.</li>}
             </ul>
           </Card>
         </div>

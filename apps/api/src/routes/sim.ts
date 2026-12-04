@@ -35,7 +35,7 @@ export function registerSimRoutes(app: FastifyInstance, deps: ExecDeps & { sql: 
     if (!(await requirePermission(deps.sql, req, reply, 'sync.manage'))) return;
     const hq = { id: 'hq', name: 'HQ Operations', roleId: 'admin' as const, zones: [] };
     const a = await executeCommand(deps, hq, systemEvent('report.verify', { id: 'FR-1041', status: 'needs_evidence', note: 'HQ: request a tank gauge reading before verifying' }), 'hq', { system: true });
-    const b = await executeCommand(deps, hq, systemEvent('inventory.set', { communityId: 'c-kestrel', resource: 'water', qty: 900 }), 'hq', { system: true });
+    const b = await executeCommand(deps, hq, systemEvent('inventory.set', { communityId: 'c-tingkhong', resource: 'water', qty: 900 }), 'hq', { system: true });
     return { reportEdit: a.ok, inventoryEdit: b.ok };
   });
 }

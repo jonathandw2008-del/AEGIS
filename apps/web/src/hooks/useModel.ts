@@ -38,6 +38,7 @@ export function useGlobalModel() {
   const categories = useAppStore((s) => s.categories);
   const thresholds = useAppStore((s) => s.thresholds);
   const centralStock = useAppStore((s) => s.centralStock);
+  const depotStock = useAppStore((s) => s.depotStock);
   const roadOverrides = useAppStore((s) => s.roadOverrides);
   const simulatedDays = useAppStore((s) => s.simulatedDays);
   const vehicleState = useAppStore((s) => s.vehicleState);
@@ -48,8 +49,8 @@ export function useGlobalModel() {
   const observedGauges = useAppStore((s) => s.observedGauges);
 
   const core = useMemo(
-    () => runCore({ communities, deliveries, reports, allocations, coefficients, categories, thresholds, centralStock, roadOverrides, simulatedDays, offline, lastSyncAt, observedWeather, observedGauges }),
-    [communities, deliveries, reports, allocations, coefficients, categories, thresholds, centralStock, roadOverrides, simulatedDays, offline, lastSyncAt, observedWeather, observedGauges],
+    () => runCore({ communities, deliveries, reports, allocations, coefficients, categories, thresholds, centralStock, depotStock, roadOverrides, simulatedDays, offline, lastSyncAt, observedWeather, observedGauges }),
+    [communities, deliveries, reports, allocations, coefficients, categories, thresholds, centralStock, depotStock, roadOverrides, simulatedDays, offline, lastSyncAt, observedWeather, observedGauges],
   );
   const ops = useMemo(
     () => runOps({ communities, deliveries, reports, allocations, coefficients, categories, thresholds, centralStock, roadOverrides, simulatedDays, offline, lastSyncAt, vehicleState, alertStates }, core),

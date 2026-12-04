@@ -1,12 +1,13 @@
-import type { CentralStock, CommunityAssessment, Priority, Recommendation, ResourceCategory, ResourceKey, RiskFactor, Thresholds } from '../types/index';
+import type { CentralStock, CommunityAssessment, DepotStock, Priority, Recommendation, ResourceCategory, ResourceKey, RiskFactor, Thresholds } from '../types/index';
 
 /**
  * TRANSPARENT ALLOCATION ENGINE
  * 1. required   = max(0, daily demand × target coverage days − stock − incoming)
  * 2. priority   = forecast risk score (stock urgency, vulnerability, criticality, access, verified reports)
  *                 + small boost for share of demand coming from vulnerable groups
- * 3. If total requirement for a resource exceeds central stock, stock is shared in proportion to
- *    (priority² × required) — urgency-weighted, never simply by population size.
+ * 3. Each community draws on the district depot that serves it. If the requirement at a depot exceeds its available
+ *    stock, that stock is shared in proportion to (priority² × required) — urgency-weighted, never by population alone.
+ *    (Without per-depot stock the network total is used as a single pool.)
  */
 export function priorityLevel(score: number): Priority {
   if (score >= 68) return 'critical';
@@ -20,12 +21,16 @@ export function buildRecommendations(
   centralStock: CentralStock[],
   categories: ResourceCategory[],
   thresholds: Thresholds,
+  depotStock: DepotStock[] = [],
 ): Recommendation[] {
   const recs: Recommendation[] = [];
+  const perDepot = depotStock.length > 0;
   categories.filter((c) => c.enabled).forEach((cat) => {
-    const stock = centralStock.find((s) => s.key === cat.key);
-    const available = stock?.available ?? 0;
-    const needs = assessments
+    const pools = perDepot
+      ? [...new Set(assessments.map((a) => a.community.depotId))].map((depotId) => ({ members: assessments.filter((a) => a.community.depotId === depotId), available: depotStock.find((d) => d.depotId === depotId && d.resource === cat.key)?.available ?? 0, label: 'district depot stock' }))
+      : [{ members: assessments, available: centralStock.find((s) => s.key === cat.key)?.available ?? 0, label: 'central stock' }];
+    pools.forEach(({ members, available, label }) => {
+    const needs = members
       .map((a) => {
         const f = a.forecasts[cat.key];
         if (!f) return null;
@@ -47,7 +52,7 @@ export function buildRecommendations(
         `${n.f.daysRemaining < 999 ? n.f.daysRemaining.toFixed(1) : '999+'} days of ${cat.shortName.toLowerCase()} cover against a ${n.a.effectiveLeadTime}-day effective lead time${n.a.isolated ? ' (all routes closed)' : ''}`,
         n.a.environment.value >= 0.3 ? `environmental pressure: ${n.a.environment.reasons.slice(0, 1).join('').toLowerCase()}` : '',
         `driven mostly by ${top.map((t) => t.label.toLowerCase()).join(' and ')}`,
-        totalRequired > available ? `central stock is constrained (${Math.round((available / totalRequired) * 100)}% of network need), so share is urgency-weighted` : 'sufficient central stock to meet full requirement',
+        totalRequired > available ? `${label} is constrained (${Math.round((available / totalRequired) * 100)}% of need), so share is urgency-weighted` : `sufficient ${label} to meet full requirement`,
       ].filter(Boolean).join('; ');
       recs.push({
         id: `${n.a.community.id}:${cat.key}`,
@@ -62,6 +67,7 @@ export function buildRecommendations(
         reason: reason.charAt(0).toUpperCase() + reason.slice(1) + '.',
         risk: n.f.risk,
       });
+    });
     });
   });
   return recs.sort((a, b) => b.score - a.score);

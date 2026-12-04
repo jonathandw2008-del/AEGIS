@@ -23,9 +23,10 @@ import { DEMOGRAPHIC_LABELS, NEED_GROUP_KEYS } from '@/data/resources';
 import { ACTIVE_DELIVERY } from '@/services/predictionService';
 import type { Region, RiskLevel } from '@/types';
 import { C } from '@/utils/tokens';
+import { REGION_NAMES } from '@/data/regions';
 import { fmt, fmtCompact, timeAgo } from '@/utils/format';
 
-const REGIONS: Region[] = ['North Ridge', 'Eastern Valleys', 'Western Plateau', 'Southern Foothills'];
+const REGIONS: Region[] = REGION_NAMES;
 
 const CoordinatorOverview = lazy(() => import('./CoordinatorOverview'));
 const AnalystOverview = lazy(() => import('./AnalystOverview'));
@@ -56,7 +57,7 @@ function AdminOverview() {
   const [region, setRegion] = useState<Region | 'all'>('all');
   const [risk, setRisk] = useState<RiskLevel | 'all'>('all');
   const [selected, setSelected] = useState<string | null>(null);
-  const [needsFor, setNeedsFor] = useState<string>('c-ambervale');
+  const [needsFor, setNeedsFor] = useState<string>('c-silapathar');
 
   const visible = useMemo(
     () => assessments.filter((a) => (region === 'all' || a.community.region === region) && (risk === 'all' || a.risk === risk)),

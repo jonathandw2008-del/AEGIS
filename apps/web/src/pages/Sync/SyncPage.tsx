@@ -96,7 +96,7 @@ export default function SyncPage() {
             <Toggle checked={autoSync} onChange={(v) => { setAutoSync(v); toast.info(v ? 'Automatic sync on' : 'Automatic sync off', v ? 'Changes sync as soon as you are online.' : 'Use "Sync now" to push changes.'); }} label="Automatic sync" description="Push queued changes when connectivity returns" />
             <div className="py-3">
               <p className="text-[13px] font-semibold text-fg">Offline crisis drill</p>
-              <p className="mt-0.5 text-[11px] text-fg-subtle">Cuts connectivity; HQ edits FR-1041 and Kestrel Ridge water stock meanwhile. Verify FR-1041 or change Kestrel water offline, then reconnect to see conflicts.</p>
+              <p className="mt-0.5 text-[11px] text-fg-subtle">Cuts connectivity; HQ edits FR-1041 and Tingkhong water stock meanwhile. Verify FR-1041 or change Tingkhong water offline, then reconnect to see conflicts.</p>
               <Button size="sm" variant="secondary" className="mt-2" disabled={st.simulatedOffline} onClick={() => { void setSimulatedOffline(true, true); toast.info('Crisis drill started', 'You are offline. HQ is editing records in parallel (simulated).'); }}><Zap className="size-3.5" />Start crisis drill</Button>
             </div>
           </div>

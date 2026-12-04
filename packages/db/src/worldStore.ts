@@ -5,6 +5,7 @@
  */
 import type { World } from '@aegis/core/engine/world';
 import { emptyWorld } from '@aegis/core/engine/world';
+import { DEPOTS } from '@aegis/core/data/depots';
 import { diffWorlds, rowsToWorld, type EntityRow } from '@aegis/core/engine/entities';
 import type { AuditDraft, SyncKey } from '@aegis/core/engine/engine';
 import type { Operator, RoleId } from '@aegis/core/auth/roles';
@@ -14,12 +15,12 @@ import type { Tx } from './client';
 export interface WriteMeta { actor: string; actorId: string | null; deviceId: string | null; mode?: 'online' | 'offline' }
 
 export async function loadOperators(tx: Tx): Promise<Operator[]> {
-  const rows = await tx<{ id: string; name: string; email: string; role: RoleId; status: Operator['status']; last_sign_in_at: string | null; zones: Region[] }[]>`
-    select o.id, o.name, o.email, o.role, o.status, o.last_sign_in_at,
+  const rows = await tx<{ id: string; name: string; email: string; role: RoleId; status: Operator['status']; availability: Operator['availability']; last_sign_in_at: string | null; zones: Region[] }[]>`
+    select o.id, o.name, o.email, o.role, o.status, o.availability, o.last_sign_in_at,
       coalesce(array_agg(z.region order by z.region) filter (where z.region is not null), '{}') as zones
     from operators o left join operator_zones z on z.operator_id = o.id
     group by o.id order by o.id`;
-  return rows.map((r) => ({ id: r.id, name: r.name, email: r.email, password: '', roleId: r.role, zones: r.zones, status: r.status, lastSignInAt: r.last_sign_in_at }));
+  return rows.map((r) => ({ id: r.id, name: r.name, email: r.email, roleId: r.role, zones: r.zones, status: r.status, availability: r.availability, lastSignInAt: r.last_sign_in_at }));
 }
 
 /** The world visible in the current transaction context. */
@@ -36,11 +37,18 @@ export async function currentSeq(tx: Tx): Promise<number> {
   return Number(r?.seq ?? 0);
 }
 
+const DEPOT_REGION = new Map(DEPOTS.map((d) => [d.id, d.region as string]));
+
 const regionResolver = (before: World, after: World) => {
   const byCommunity = new Map<string, string>();
   for (const c of [...before.communities, ...after.communities]) byCommunity.set(c.id, c.region);
-  return (r: Pick<EntityRow, 'collection' | 'communityId' | 'data'>): string | null =>
-    r.collection === 'communities' ? (r.data as { region: string }).region : r.communityId ? byCommunity.get(r.communityId) ?? null : null;
+  return (r: Pick<EntityRow, 'collection' | 'communityId' | 'data'>): string | null => {
+    if (r.collection === 'communities' || r.collection === 'depotStock') return (r.data as { region: string }).region;
+    // Depot history is scoped to the depot's district, so one district never sees another's depot changes.
+    const depotId = r.collection === 'inventoryLedger' ? (r.data as { depotId?: string | null }).depotId : null;
+    if (depotId) return DEPOT_REGION.get(depotId) ?? null;
+    return r.communityId ? byCommunity.get(r.communityId) ?? null : null;
+  };
 };
 
 /** Persist the difference between two worlds. Returns the highest change sequence written (0 when nothing changed). */
@@ -74,12 +82,19 @@ export async function persistDiff(tx: Tx, before: World, after: World, meta: Wri
   // operators live in their own tables (identity); changes still advance the sequence so pulls see them
   for (const r of upserts.filter((x) => x.collection === 'operators')) {
     const op = r.data as Operator;
-    await tx`
-      insert into operators (id, name, email, role, status, last_sign_in_at)
-      values (${op.id}, ${op.name}, ${op.email}, ${op.roleId}, ${op.status}, ${op.lastSignInAt})
-      on conflict (id) do update set name = excluded.name, role = excluded.role, status = excluded.status,
-        last_sign_in_at = excluded.last_sign_in_at, version = operators.version + 1, updated_at = now()`;
     const prev = before.operators.find((o) => o.id === op.id);
+    // Existing accounts are updated in place (self-service profile changes pass the operators UPDATE policy; only
+    // administrators and the system may INSERT). A trigger (0004) stops non-administrators changing role/status/email.
+    if (prev) {
+      await tx`
+        update operators set name = ${op.name}, role = ${op.roleId}, status = ${op.status}, availability = ${op.availability ?? 'available'},
+          last_sign_in_at = ${op.lastSignInAt}, version = version + 1, updated_at = now()
+        where id = ${op.id}`;
+    } else {
+      await tx`
+        insert into operators (id, name, email, role, status, availability, last_sign_in_at)
+        values (${op.id}, ${op.name}, ${op.email}, ${op.roleId}, ${op.status}, ${op.availability ?? 'available'}, ${op.lastSignInAt})`;
+    }
     if (!prev || [...prev.zones].sort().join('|') !== [...op.zones].sort().join('|')) {
       await tx`delete from operator_zones where operator_id = ${op.id}`;
       if (op.zones.length) await tx`insert into operator_zones ${tx(op.zones.map((z) => ({ operator_id: op.id, region: z })), 'operator_id', 'region')}`;
@@ -138,6 +153,7 @@ export function syncKeyRegion(world: World) {
       case 'allocation': return byEntity(world.allocations, a);
       case 'request': return byEntity(world.allocationRequests, a);
       case 'recommendation': return byEntity(world.decisions, a);
+      case 'depot': return DEPOT_REGION.get(a) ?? null;
       default: return null;
     }
   };

@@ -66,6 +66,7 @@ const auditRegion = (world: World) => {
   const keyRegion = syncKeyRegion(world);
   return (a: AuditDraft) => {
     const map: Record<string, string> = { report: 'report', request: 'request', allocation: 'allocation', delivery: 'delivery', community: 'community', recommendation: 'recommendation' };
+    if (a.entityId.startsWith('depot:')) return keyRegion(a.entityId);
     const kind = map[a.entityType];
     return kind ? keyRegion(`${kind === 'community' ? 'community' : kind}:${a.entityId}`) : null;
   };

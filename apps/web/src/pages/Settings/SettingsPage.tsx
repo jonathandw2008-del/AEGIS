@@ -11,6 +11,8 @@ import { downloadFile } from '@/utils/csv';
 import { cn } from '@/utils/cn';
 import { useAuth } from '@/hooks/useAuth';
 import { RestrictedNotice } from '@/components/auth/AccessDenied';
+import { AVAILABILITY_LABELS, type Availability } from '@/auth/roles';
+import { SERVER_MODE } from '@/services/api';
 
 const ALL_SECTIONS = [
   { id: 'general', label: 'General', icon: Building2, admin: true },
@@ -111,18 +113,25 @@ function General() {
 function Profile() {
   const session = useAppStore((s) => s.session);
   const updateSession = useAppStore((s) => s.updateSession);
+  const setAvailability = useAppStore((s) => s.setAvailability);
+  const me = useAppStore((s) => s.operators.find((o) => o.id === s.session?.operatorId));
   const [name, setName] = useState(session?.name ?? '');
   const { role, scope } = useAuth();
   const err = name.trim().split(' ').filter(Boolean).length < 1 || name.trim().length < 2 ? 'Enter a display name.' : '';
   return (
-    <Section id="profile" title="User profile" subtitle="Demo session identity" icon={<UserRound className="size-4" />} actions={<DemoTag>Demo session</DemoTag>}>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+    <Section id="profile" title="User profile" subtitle={SERVER_MODE ? 'Signed-in account' : 'Demo session identity'} icon={<UserRound className="size-4" />} actions={!SERVER_MODE && <DemoTag>Demo session</DemoTag>}>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="Display name" htmlFor="pn" error={err || undefined}><TextInput id="pn" value={name} invalid={!!err} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label="Role" htmlFor="pr" hint={scope.global ? role.portal : `Zones: ${scope.zones.join(', ')}`}><TextInput id="pr" value={role.title} disabled /></Field>
-        <Field label="Email (demo account)" htmlFor="pe" hint="Fixed for demo accounts"><TextInput id="pe" value={session?.email ?? ''} disabled /></Field>
+        <Field label="Role" htmlFor="pr" hint={scope.global ? role.portal : `District: ${scope.zones.join(', ')}`}><TextInput id="pr" value={role.title} disabled /></Field>
+        <Field label="Email" htmlFor="pe" hint="Managed by an administrator"><TextInput id="pe" value={session?.email ?? ''} disabled /></Field>
+        <Field label="Availability" htmlFor="pav" hint="Visible to administrators on the operator roster">
+          <select id="pav" className="field" value={me?.availability ?? 'available'} disabled={!me} onChange={(e) => { const res = setAvailability(e.target.value as Availability); if (res.ok) toast.success('Availability updated', AVAILABILITY_LABELS[e.target.value as Availability]); else toast.error('Not updated', res.error); }}>
+            {(Object.keys(AVAILABILITY_LABELS) as Availability[]).map((a) => <option key={a} value={a}>{AVAILABILITY_LABELS[a]}</option>)}
+          </select>
+        </Field>
       </div>
       <Button className="mt-4" size="sm" icon={<Save className="size-3.5" />} disabled={!!err || name === session?.name} onClick={() => { updateSession({ name: name.trim() }); toast.success('Profile updated'); }}>Save profile</Button>
-      <p className="mt-3 text-[11px] text-fg-subtle">Roles and zones are assigned by an administrator in Operators &amp; Access; you cannot change your own role.</p>
+      <p className="mt-3 text-[11px] text-fg-subtle">Roles and districts are assigned by an administrator in Operators &amp; Access; you cannot change your own role.</p>
     </Section>
   );
 }

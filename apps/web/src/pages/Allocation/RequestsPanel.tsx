@@ -7,7 +7,7 @@ import { useModel, useCategory, useCommunityName } from '@/hooks/useModel';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from '@/store/useToastStore';
 import { routeOptions, cargoKg } from '@/services/routeService';
-import { VEHICLES } from '@/data/depots';
+import { DEPOTS, VEHICLES } from '@/data/depots';
 import type { AllocationRequest } from '@/types';
 import { fmt, fmtDays, timeAgo } from '@/utils/format';
 import { cn } from '@/utils/cn';
@@ -20,6 +20,8 @@ export function RequestsPanel({ requests, highlight }: { requests: AllocationReq
   const { can } = useAuth();
   const session = useAppStore((s) => s.session);
   const centralStock = useAppStore((s) => s.centralStock);
+  const depotStock = useAppStore((s) => s.depotStock);
+  const communities = useAppStore((s) => s.communities);
   const { byId, env, telemetry } = useModel();
   const { reviewAllocationRequest, withdrawAllocationRequest } = useAppStore.getState();
   const cat = useCategory();
@@ -50,8 +52,10 @@ export function RequestsPanel({ requests, highlight }: { requests: AllocationReq
   };
 
   const qtyNum = Number(qty);
-  const stock = review ? centralStock.find((c) => c.key === review.r.resource) : null;
-  const qtyError = review?.decision === 'approved' ? (!Number.isFinite(qtyNum) || qtyNum <= 0 ? 'Quantity must be greater than zero.' : stock && qtyNum > stock.available ? `Only ${fmt(stock.available)} available at depot.` : null) : null;
+  const reviewDepot = review ? communities.find((c) => c.id === review.r.communityId)?.depotId : undefined;
+  const stock = review ? depotStock.find((d) => d.depotId === reviewDepot && d.resource === review.r.resource) ?? centralStock.find((c) => c.key === review.r.resource) : null;
+  const depotLabel = DEPOTS.find((d) => d.id === reviewDepot)?.name ?? 'depot';
+  const qtyError = review?.decision === 'approved' ? (!Number.isFinite(qtyNum) || qtyNum <= 0 ? 'Quantity must be greater than zero.' : stock && qtyNum > stock.available ? `Only ${fmt(stock.available)} available at ${depotLabel}.` : null) : null;
 
   return (
     <Card className="mt-4" data-testid="requests-panel">
@@ -101,7 +105,7 @@ export function RequestsPanel({ requests, highlight }: { requests: AllocationReq
       >
         <div className="space-y-3">
           {review?.decision === 'approved' && (
-            <Field label={`Quantity (${cat(review.r.resource).unit})`} htmlFor="rq-q" error={qtyError ?? undefined} hint={stock ? `Depot available: ${fmt(stock.available)}` : undefined}>
+            <Field label={`Quantity (${cat(review.r.resource).unit})`} htmlFor="rq-q" error={qtyError ?? undefined} hint={stock ? `${depotLabel} available: ${fmt(stock.available)}` : undefined}>
               <TextInput id="rq-q" type="number" value={qty} invalid={!!qtyError} onChange={(e) => setQty(e.target.value)} />
             </Field>
           )}

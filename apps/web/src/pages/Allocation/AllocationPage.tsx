@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
-import { Boxes, CheckCircle2, ClipboardList, Inbox, Info, PackageCheck, PackagePlus, Scale, Sparkles, Truck, Undo2, Zap, XCircle, WifiOff, Route as RouteIcon } from 'lucide-react';
+import { Boxes, CheckCircle2, ClipboardList, Inbox, Info, PackageCheck, PackagePlus, Scale, Sparkles, Truck, Undo2, Zap, XCircle, WifiOff, Route as RouteIcon, History, PencilLine } from 'lucide-react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import {
   Card, CardHeader, KpiCard, FilterSelect, PriorityBadge, RiskBadge, DataTable, Button, ConfirmDialog, Field, TextInput, Meter, Badge, Tabs, SearchInput, SourceTag, Modal, type Column,
@@ -9,10 +9,12 @@ import { useModel, useCategory, useCommunityName } from '@/hooks/useModel';
 import { useAuth } from '@/hooks/useAuth';
 import { RestrictedNotice } from '@/components/auth/AccessDenied';
 import { RequestsPanel } from './RequestsPanel';
+import { DepotInventoryPanel, EditInventoryButton, InventoryHistoryList, useEditableDepots } from '@/components/inventory/InventoryEditor';
+import { depotCommitments } from '@aegis/core/engine/engine';
 import { useAppStore } from '@/store/useAppStore';
 import { toast } from '@/store/useToastStore';
 import { suggestVehicleType, priorityLevel } from '@/services/allocationService';
-import { VEHICLES } from '@/data/depots';
+import { DEPOTS, VEHICLES } from '@/data/depots';
 import { cargoKg, routeOptions } from '@/services/routeService';
 import type { Allocation, Priority, Recommendation, ResourceKey } from '@/types';
 import { fmt, fmtCompact, fmtDateTime, fmtDays } from '@/utils/format';
@@ -23,6 +25,7 @@ export default function AllocationPage() {
   const { assessments, byId, recommendations, networkDemand, env, telemetry, offline } = useModel();
   const decisions = useAppStore((s) => s.decisions);
   const centralStock = useAppStore((s) => s.centralStock);
+  const depotStock = useAppStore((s) => s.depotStock);
   const { can, scope, role, canOpen } = useAuth();
   const approve = can('allocation.approve');
   const requestMode = !approve && can('allocation.request');
@@ -37,6 +40,7 @@ export default function AllocationPage() {
   const { confirmAllocation, cancelAllocation, receiveCentralIncoming, decideRecommendation } = useAppStore.getState();
   const [routeId, setRouteId] = useState('');
   const [rejectOpen, setRejectOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
   const [approvalNote, setApprovalNote] = useState('');
   const cat = useCategory();
@@ -69,7 +73,9 @@ export default function AllocationPage() {
 
   const a = byId.get(communityId)!;
   const f = a.forecasts[resource];
-  const stock = centralStock.find((s) => s.key === resource)!;
+  // Allocations draw on the district depot serving the community (network total as a fallback for older caches).
+  const stock = depotStock.find((d) => d.depotId === a.community.depotId && d.resource === resource) ?? centralStock.find((s) => s.key === resource)!;
+  const depotLabel = DEPOTS.find((d) => d.id === a.community.depotId)?.name ?? 'depot';
   const rec = recommendations.find((r) => r.communityId === communityId && r.resource === resource);
   const required = f ? Math.max(0, Math.round(f.dailyDemand * thresholds.targetCoverageDays - f.stock - f.incoming)) : 0;
   const recommended = rec?.recommended ?? 0;
@@ -85,7 +91,7 @@ export default function AllocationPage() {
   }, [communityId, resource, recommended]);
 
   const qtyNum = Math.round(Number(qty));
-  const qtyError = !qty ? 'Enter a quantity.' : !Number.isFinite(qtyNum) || qtyNum <= 0 ? 'Quantity must be greater than zero.' : !requestMode && qtyNum > stock.available ? `Exceeds depot stock (${fmt(stock.available)} ${cat(resource).unit}).` : null;
+  const qtyError = !qty ? 'Enter a quantity.' : !Number.isFinite(qtyNum) || qtyNum <= 0 ? 'Quantity must be greater than zero.' : !requestMode && qtyNum > stock.available ? `Exceeds ${depotLabel} stock (${fmt(stock.available)} ${cat(resource).unit}).` : null;
   const overRequired = !qtyError && qtyNum > required && required > 0;
 
   // Route & vehicle feasibility
@@ -152,6 +158,20 @@ export default function AllocationPage() {
     recommendations.forEach((r) => (m[r.resource] = (m[r.resource] ?? 0) + r.recommended));
     return m;
   }, [recommendations]);
+  // Depot inventory card: field operators see their own district depot; global roles see the network totals of all four.
+  const editable = useEditableDepots();
+  const [depotPanel, setDepotPanel] = useState(false);
+  const deliveries = useAppStore((s) => s.deliveries);
+  const ownDepots = scope.global ? [] : DEPOTS.filter((d) => scope.zones.includes(d.region));
+  const ownDepotIds = new Set(ownDepots.map((d) => d.id));
+  const communitiesAll = useAppStore((s) => s.communities);
+  const depotCardRows = scope.global
+    ? centralStock.map((s) => ({ ...s, depotId: null as string | null, reserved: 0, recommended: totalRecommendedByRes[s.key] ?? 0 }))
+    : depotStock.filter((d) => ownDepotIds.has(d.depotId)).sort((a, b) => centralStock.findIndex((c) => c.key === a.resource) - centralStock.findIndex((c) => c.key === b.resource)).map((d) => ({
+      key: d.resource, available: d.available, incoming: d.incoming, minThreshold: d.minThreshold, depotId: d.depotId as string | null,
+      reserved: depotCommitments(deliveries, d.depotId, d.resource).reserved + depotCommitments(deliveries, d.depotId, d.resource).inTransit,
+      recommended: recommendations.filter((r) => r.resource === d.resource && communitiesAll.find((c) => c.id === r.communityId)?.depotId === d.depotId).reduce((n, r) => n + r.recommended, 0),
+    }));
   const unallocShare = centralStock.reduce((s, c) => s + Math.max(0, 1 - (totalRecommendedByRes[c.key] ?? 0) / (c.available || 1)), 0) / centralStock.length;
 
   const queueCols: Column<Recommendation>[] = [
@@ -233,7 +253,7 @@ export default function AllocationPage() {
 
             <div className="grid grid-cols-3 gap-2">
               <Num label="Required" value={fmtCompact(required)} unit={cat(resource).unit} />
-              <Num label="Depot available" value={fmtCompact(stock.available)} unit={cat(resource).unit} />
+              <Num label={`${depotLabel.replace(' District Depot', '')} depot available`} value={fmtCompact(stock.available)} unit={cat(resource).unit} />
               <Num label="Recommended" value={fmtCompact(recommended)} unit={cat(resource).unit} accent />
             </div>
 
@@ -317,21 +337,36 @@ export default function AllocationPage() {
 
       <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-[1fr_1.5fr]">
         <Card>
-          <CardHeader title="Depot inventory" subtitle="Available, incoming and recommended draw-down" icon={<Boxes className="size-4" />} />
-          <ul className="mt-3 divide-y divide-line/60">
-            {centralStock.map((s) => {
-              const recTotal = totalRecommendedByRes[s.key] ?? 0;
+          <CardHeader
+            title="Depot inventory"
+            subtitle={scope.global
+              ? (editable.length ? 'Network totals of the four district depots · edit any depot' : 'Network totals of the four district depots')
+              : ownDepots.length ? `${ownDepots.map((d) => `${d.name} · ${d.region}`).join(', ')} — your district depot` : 'No district depot assigned'}
+            icon={<Boxes className="size-4" />}
+            actions={<span className="flex items-center gap-2">
+              {editable.length > 0 && <Button size="sm" variant="secondary" icon={<PencilLine className="size-3.5" />} onClick={() => setDepotPanel(true)} data-testid="depot-card-edit">Edit inventory</Button>}
+              <Button size="sm" variant="ghost" icon={<History className="size-3.5" />} onClick={() => setHistoryOpen(true)}>History</Button>
+            </span>} />
+          <ul className="mt-3 divide-y divide-line/60" data-testid="depot-card">
+            {depotCardRows.length === 0 && <li className="px-5 py-6 text-center text-xs text-fg-subtle">No depot stock is visible for your account.</li>}
+            {depotCardRows.map((s) => {
+              const recTotal = s.recommended;
               const below = s.available < s.minThreshold;
               return (
-                <li key={s.key} className="px-5 py-3">
+                <li key={`${s.depotId ?? 'all'}:${s.key}`} className="px-5 py-3" data-testid={`depot-card-row-${s.key}`}>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[13px] font-semibold text-fg">{cat(s.key).name}</span>
-                    <span className={cn('mono text-[12px]', below ? 'text-critical' : 'text-fg-muted')}>{fmt(s.available)} {cat(s.key).unit}</span>
+                    <span className="flex items-center gap-3">
+                      <span className={cn('mono text-[12px]', below ? 'text-critical' : 'text-fg-muted')} data-testid={`depot-card-available-${s.key}`}>{fmt(s.available)} {cat(s.key).unit}</span>
+                      {s.depotId
+                        ? <span className="text-[11px]"><EditInventoryButton target={{ location: 'depot', depotId: s.depotId, resource: s.key }} /></span>
+                        : can('inventory.central') && <span className="text-[11px]"><EditInventoryButton target={{ location: 'depot', resource: s.key }} /></span>}
+                    </span>
                   </div>
                   <Meter className="mt-1.5" value={recTotal} max={s.available || 1} tone={recTotal > s.available * 0.95 ? 'critical' : 'brand'} label={`${cat(s.key).name} recommended share`} />
                   <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[10px] text-fg-subtle">
-                    <span>{fmt(recTotal)} recommended · min {fmt(s.minThreshold)}{below && <span className="text-critical"> · below minimum</span>}</span>
-                    {s.incoming > 0 && can('inventory.central') ? (
+                    <span>{fmt(recTotal)} recommended · min {fmt(s.minThreshold)}{s.depotId && s.reserved > 0 && <> · {fmt(s.reserved)} reserved for allocations</>}{below && <span className="text-critical"> · below minimum</span>}</span>
+                    {!s.depotId && s.incoming > 0 && can('inventory.central') ? (
                       <button type="button" className="font-semibold text-brand hover:text-brand-bright" onClick={() => { receiveCentralIncoming(s.key); toast.success(`${cat(s.key).name} received`, `${fmt(s.incoming)} ${cat(s.key).unit} moved into available stock.`); }}>
                         Receive +{fmtCompact(s.incoming)} incoming
                       </button>
@@ -341,6 +376,7 @@ export default function AllocationPage() {
               );
             })}
           </ul>
+          {depotPanel && <DepotInventoryPanel onClose={() => setDepotPanel(false)} />}
         </Card>
 
         <Card>
@@ -349,6 +385,9 @@ export default function AllocationPage() {
         </Card>
       </div>
 
+      <Modal open={historyOpen} onClose={() => setHistoryOpen(false)} size="lg" title="Inventory history" description="Every change to depot and community stock: who, when, how much and why.">
+        <InventoryHistoryList limit={200} />
+      </Modal>
       <ConfirmDialog
         open={confirmOpen}
         onClose={() => setConfirmOpen(false)}
@@ -357,7 +396,7 @@ export default function AllocationPage() {
         confirmLabel={rec ? 'Approve' : 'Confirm allocation'}
         message={<>Allocate <span className="mono font-semibold text-fg">{fmt(qtyNum || 0)} {cat(resource).unit}</span> of {cat(resource).name.toLowerCase()} to <span className="font-semibold text-fg">{a.community.name}</span> ({priority} priority)?</>}
       >
-        <p className="text-[12px]">Depot stock: {fmt(stock.available)} → <span className="mono text-fg">{fmt(stock.available - (qtyNum || 0))}</span> {cat(resource).unit}. {vehicle ? `Vehicle ${VEHICLES.find((v) => v.id === vehicle)?.callsign} will be assigned.` : 'Delivery will await vehicle assignment.'} {chosen?.feasible && `Route: ${chosen.road.name} (${chosen.hours} h).`}</p>
+        <p className="text-[12px]">{depotLabel} stock: {fmt(stock.available)} → <span className="mono text-fg">{fmt(stock.available - (qtyNum || 0))}</span> {cat(resource).unit}. {vehicle ? `Vehicle ${VEHICLES.find((v) => v.id === vehicle)?.callsign} will be assigned.` : 'Delivery will await vehicle assignment.'} {chosen?.feasible && `Route: ${chosen.road.name} (${chosen.hours} h).`}</p>
       </ConfirmDialog>
       <Modal
         open={rejectOpen}

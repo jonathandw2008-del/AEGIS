@@ -6,19 +6,19 @@
 import type { World } from './world';
 import type { Community } from '../types/index';
 
-export type ArrayCollection = 'operators' | 'allocationRequests' | 'communities' | 'centralStock' | 'allocations' | 'deliveries' | 'reports' | 'decisions' | 'categories';
+export type ArrayCollection = 'operators' | 'allocationRequests' | 'communities' | 'centralStock' | 'depotStock' | 'allocations' | 'deliveries' | 'reports' | 'decisions' | 'categories' | 'inventoryLedger';
 export type RecordCollection = 'vehicleState' | 'roadOverrides' | 'alertStates' | 'observedWeather' | 'observedGauges';
 export type SettingId = 'coefficients' | 'thresholds' | 'simulatedDays' | 'seq';
 export type Collection = ArrayCollection | RecordCollection | 'settings';
 
-export const ARRAY_COLLECTIONS: ArrayCollection[] = ['operators', 'allocationRequests', 'communities', 'centralStock', 'allocations', 'deliveries', 'reports', 'decisions', 'categories'];
+export const ARRAY_COLLECTIONS: ArrayCollection[] = ['operators', 'allocationRequests', 'communities', 'centralStock', 'depotStock', 'allocations', 'deliveries', 'reports', 'decisions', 'categories', 'inventoryLedger'];
 export const RECORD_COLLECTIONS: RecordCollection[] = ['vehicleState', 'roadOverrides', 'alertStates', 'observedWeather', 'observedGauges'];
 export const SETTING_IDS: SettingId[] = ['coefficients', 'thresholds', 'simulatedDays', 'seq'];
 
 export interface EntityRow { collection: Collection; id: string; data: unknown; communityId: string | null }
 export interface EntityChange { collection: Collection; id: string; data: unknown | null; deleted: boolean }
 
-const idOf = (c: ArrayCollection, e: Record<string, unknown>) => String(c === 'centralStock' || c === 'categories' ? e.key : e.id);
+const idOf = (c: ArrayCollection, e: Record<string, unknown>) => String(c === 'centralStock' || c === 'depotStock' || c === 'categories' ? e.key : e.id);
 
 /** Every entity in a world, with the community it belongs to (drives zone row-level security). */
 export function worldToRows(w: World): EntityRow[] {
@@ -107,6 +107,8 @@ function sortCollection<T>(c: ArrayCollection, list: T[]): T[] {
     case 'deliveries': return by('createdAt');
     case 'reports': return by('submittedAt');
     case 'decisions': return by('at');
+    case 'inventoryLedger': return by('at');
+    case 'depotStock': return [...list].sort((a, b) => String((a as Record<string, unknown>).key).localeCompare(String((b as Record<string, unknown>).key)));
     case 'communities': return [...list].sort((a, b) => ((a as unknown as Community).name).localeCompare((b as unknown as Community).name));
     default: return list;
   }

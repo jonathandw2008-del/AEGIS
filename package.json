@@ -17,7 +17,9 @@
     "db:migrate": "npm run migrate -w @aegis/db",
     "db:seed": "npm run seed -w @aegis/db --",
     "stack:up": "docker compose up -d --wait postgres redis && docker compose up -d s3 keycloak",
-    "stack:down": "docker compose down"
+    "stack:down": "docker compose down",
+    "demo:accounts": "npm run provision:demo -w @aegis/api --",
+    "demo:hashes": "tsx --env-file=.env infra/demo/hash-demo-passwords.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

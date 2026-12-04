@@ -9,6 +9,13 @@ export interface Config {
   /** Accept `Bearer dev:<operatorId>` tokens (local testing without an identity provider). Demo mode only. */
   devTokens: boolean;
   keycloakAdmin: { url: string; realm: string; user: string; password: string } | null;
+  /**
+   * Password-confirmed account switching (profile menu → "Switch demo account"). The API checks the password with the
+   * identity provider (OIDC password grant for `clientId`, a client with direct access grants: `aegis-cli` in the local
+   * realm) — the browser never validates it. The switched session is renewed through POST /auth/refresh with the same
+   * client. On by default in demo mode; production needs AEGIS_ACCOUNT_SWITCH=true.
+   */
+  accountSwitch: { enabled: boolean; clientId: string };
   s3: { endpoint: string | undefined; region: string; bucket: string; accessKeyId: string; secretAccessKey: string; publicEndpoint?: string } | null;
 }
 
@@ -32,6 +39,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     keycloakAdmin: env.KEYCLOAK_ADMIN_URL && env.KEYCLOAK_ADMIN_PASSWORD
       ? { url: env.KEYCLOAK_ADMIN_URL, realm, user: env.KEYCLOAK_ADMIN_USER ?? 'admin', password: env.KEYCLOAK_ADMIN_PASSWORD }
       : null,
+    accountSwitch: {
+      enabled: !!issuer && (env.AEGIS_ACCOUNT_SWITCH === 'true' || (mode === 'demo' && env.AEGIS_ACCOUNT_SWITCH !== 'false')),
+      clientId: env.OIDC_SWITCH_CLIENT_ID ?? 'aegis-cli',
+    },
     s3: env.S3_BUCKET && env.S3_ACCESS_KEY && env.S3_SECRET_KEY
       ? { endpoint: env.S3_ENDPOINT, region: env.S3_REGION ?? 'us-east-1', bucket: env.S3_BUCKET, accessKeyId: env.S3_ACCESS_KEY, secretAccessKey: env.S3_SECRET_KEY, publicEndpoint: env.S3_PUBLIC_ENDPOINT }
       : null,

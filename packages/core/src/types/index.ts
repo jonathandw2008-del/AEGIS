@@ -43,7 +43,8 @@ export type DemographicGroup = keyof AgeGroups | keyof NeedGroups;
 
 export type AccessLevel = 'good' | 'moderate' | 'poor' | 'severe';
 export type RiskLevel = 'critical' | 'warning' | 'stable';
-export type Region = 'North Ridge' | 'Eastern Valleys' | 'Western Plateau' | 'Southern Foothills';
+/** Operational regions (Assam districts). Configured in data/regions.ts; extend both together. */
+export type Region = 'Kamrup Metropolitan' | 'Dibrugarh' | 'Dhemaji' | 'Barpeta';
 
 export interface Community {
   id: string;
@@ -73,6 +74,50 @@ export interface Depot {
   name: string;
   code: string;
   coordinates: [number, number];
+  /** District the depot (and its home-based vehicles) belongs to. */
+  region: Region;
+}
+
+/** How a stock level changed. Manual kinds come from the administrator's inventory editor; the others are recorded automatically. */
+export type InventoryChangeKind =
+  | 'increase' | 'decrease' | 'count' | 'incoming' | 'receive_incoming' | 'damaged' | 'expired' | 'lost' | 'threshold'
+  | 'allocation' | 'allocation_cancelled' | 'delivery_received' | 'report_applied';
+
+/** One entry of the inventory history (who changed which stock level, when, by how much and why). */
+export interface InventoryLedgerEntry {
+  id: string;
+  at: string;
+  by: string;
+  byId: string | null;
+  /** Central depot stock, or a community's local stock. */
+  location: 'depot' | 'community';
+  /** Community whose stock changed, or for depot allocations the receiving community (drives district scoping). Null for depot-wide changes. */
+  communityId: string | null;
+  resource: ResourceKey;
+  kind: InventoryChangeKind;
+  /** Which figure changed: available stock, incoming supply, the minimum threshold, or community stock on hand. */
+  field: 'available' | 'incoming' | 'minThreshold' | 'onHand';
+  before: number;
+  after: number;
+  reason: string;
+  /** Related record (allocation, delivery or report id). */
+  ref: string | null;
+  /** District depot whose stock changed (depot entries); drives district scoping of the history. */
+  depotId?: string | null;
+}
+
+/** Stock held at one district depot. `centralStock` is the network-wide total of these rows. */
+export interface DepotStock {
+  /** `${depotId}:${resource}` */
+  key: string;
+  depotId: string;
+  /** District of the depot (row-level security scope). */
+  region: Region;
+  resource: ResourceKey;
+  /** Unreserved stock that can be allocated or adjusted. Stock committed to active allocations is already deducted. */
+  available: number;
+  incoming: number;
+  minThreshold: number;
 }
 
 export interface CentralStock {
@@ -141,6 +186,12 @@ export interface Delivery {
   history: DeliveryEvent[];
   /** Selected road/air route (RoadSegment id). */
   routeId?: string;
+  /** Field operator responsible for executing this delivery (the operator's task). */
+  assignedOperatorId?: string | null;
+  /** Operator's delivery confirmation (set when the operator marks the delivery completed). */
+  confirmation?: { by: string; at: string; receivedQuantity: number; note: string } | null;
+  /** Administrator verification of completion. */
+  verification?: { by: string; at: string; note: string } | null;
 }
 
 export type ReportCategory =
@@ -154,11 +205,15 @@ export type ReportCategory =
   | 'inventory_update'
   | 'resource_requirement'
   | 'weather_observation'
-  | 'flood';
+  | 'flood'
+  | 'stock_damage'
+  | 'supply_receipt';
 
 /** Structured, type-specific data captured by the field reporting form. */
 export interface ReportPayload {
   inventory?: { resource: ResourceKey; quantity: number };
+  /** Stock damage (negative) or supply receipt (positive) reported by a field operator; applied to local stock only when an administrator verifies the report. */
+  stockAdjustment?: { resource: ResourceKey; delta: number; cause: 'damaged' | 'expired' | 'lost' | 'received' };
   populationDelta?: number;
   requirement?: { resource: ResourceKey; quantity: number };
   roadId?: string;

@@ -4,30 +4,31 @@ import { haversineKm } from '../utils/geo';
 import { hashString, mulberry32 } from '../utils/random';
 
 /**
- * SIMULATED environmental data for the fictional operating area.
- * Deterministic so every module (map, forecasts, routes, alerts) sees the same values.
+ * SIMULATED environmental data for the four Assam operational districts.
+ * Deterministic so every module (map, forecasts, routes, alerts) sees the same values. These are demo series, not
+ * observations: real weather comes from a configured feed adapter (e.g. Open-Meteo, IMD) and is labelled LIVE.
  * Day 0 = today; negative days are the recent past (used for river history).
  */
 
 const CLIMATE: Record<Region, { tMax: number; tMin: number; rain: number; wind: number }> = {
-  'North Ridge': { tMax: 3, tMin: -7, rain: 1.5, wind: 18 },
-  'Eastern Valleys': { tMax: 14, tMin: 4, rain: 4, wind: 12 },
-  'Western Plateau': { tMax: 10, tMin: -1, rain: 2, wind: 14 },
-  'Southern Foothills': { tMax: 21, tMin: 9, rain: 2, wind: 9 },
+  'Kamrup Metropolitan': { tMax: 25, tMin: 12, rain: 1, wind: 7 },
+  Dibrugarh: { tMax: 23, tMin: 11, rain: 2, wind: 6 },
+  Dhemaji: { tMax: 23, tMin: 11, rain: 2.5, wind: 6 },
+  Barpeta: { tMax: 25, tMin: 12, rain: 1, wind: 7 },
 };
 
-/** Weather systems moving through the area: extra rainfall (mm) and wind (kph) per day index (−7…74). */
+/** Simulated weather systems: extra rainfall (mm) and wind (kph) per day index (−7…74). */
 const SYSTEMS: Record<Region, { rain: Record<number, number>; wind: Record<number, number> }> = {
-  'Eastern Valleys': {
+  Dhemaji: {
     rain: { [-5]: 4, [-4]: 6, [-3]: 11, [-2]: 16, [-1]: 14, 0: 22, 1: 38, 2: 55, 3: 40, 4: 18, 5: 6 },
     wind: { 0: 10, 1: 20, 2: 30, 3: 22, 4: 10 },
   },
-  'North Ridge': {
+  Dibrugarh: {
     rain: { 1: 8, 2: 22, 3: 28, 4: 14, 5: 4 },
     wind: { 1: 15, 2: 38, 3: 48, 4: 30, 5: 10 },
   },
-  'Southern Foothills': { rain: { 6: 20, 7: 32, 8: 14 }, wind: { 7: 12 } },
-  'Western Plateau': { rain: { 2: 7, 3: 9 }, wind: { 3: 8 } },
+  Barpeta: { rain: { 6: 20, 7: 32, 8: 14 }, wind: { 7: 12 } },
+  'Kamrup Metropolitan': { rain: { 2: 7, 3: 9 }, wind: { 3: 8 } },
 };
 
 export const WEATHER_DAYS = { from: -7, to: 74 };
@@ -44,7 +45,9 @@ export function createWeatherSeries(c: Pick<Community, 'id' | 'region'>): Weathe
     const tMax = Math.round(cl.tMax + (rand() - 0.5) * 4 - (sys.rain[d] ?? 0) / 12);
     const tMin = Math.round(cl.tMin + (rand() - 0.5) * 3 - (sys.rain[d] ?? 0) / 15);
     const snow = tMin < 0 && rain > 5;
-    const visibility = Math.max(0.3, Math.min(25, +(22 - rain * 0.32 - (snow ? 6 : 0) - wind * 0.06).toFixed(1)));
+    // Calm, dry winter mornings bring radiation fog to the Brahmaputra valley (simulated).
+    const fog = !snow && rain < 1.5 && wind < 8 && n < 0.22;
+    const visibility = fog ? +(0.8 + n * 4).toFixed(1) : Math.max(0.3, Math.min(25, +(22 - rain * 0.32 - (snow ? 6 : 0) - wind * 0.06).toFixed(1)));
     const condition: WeatherDay['condition'] =
       snow ? 'snow' : rain > 35 && wind > 35 ? 'storm' : rain > 30 ? 'heavy_rain' : rain > 6 ? 'rain' : visibility < 2 ? 'fog' : rain > 1.5 ? 'cloudy' : 'clear';
     out.push({ day: d, rainfallMm: rain, tempMaxC: tMax, tempMinC: tMin, windKph: wind, visibilityKm: visibility, condition });
@@ -52,31 +55,41 @@ export function createWeatherSeries(c: Pick<Community, 'id' | 'region'>): Weathe
   return out;
 }
 
+/**
+ * MODEL river gauges (simulated). Each sits on a river that flows through its district, but the gauge position, stage
+ * and the warning/danger thresholds are relative demo values — they are NOT Central Water Commission stations or
+ * danger levels. A real feed (GAUGE_ADAPTER=http-json, e.g. a CWC export keyed by these gauge ids) re-bases them.
+ */
 export const RIVER_GAUGES: RiverGauge[] = [
-  { id: 'g-tamsin', name: 'Tamsin Crossing gauge', river: 'Tamsin River', coordinates: [30.4, 79.93], region: 'Eastern Valleys', baseLevelM: 2.1, warningM: 3.0, dangerM: 3.8, sensitivity: 0.016, communityIds: ['c-tamsin', 'c-ambervale'] },
-  { id: 'g-larkspur', name: 'Hollow Ford gauge', river: 'Larkspur Creek', coordinates: [30.84, 79.4], region: 'Eastern Valleys', baseLevelM: 1.2, warningM: 2.2, dangerM: 2.8, sensitivity: 0.01, communityIds: ['c-larkspur'] },
-  { id: 'g-cinder', name: 'Flats Causeway gauge', river: 'Cinder Wash', coordinates: [30.05, 79.1], region: 'Southern Foothills', baseLevelM: 0.6, warningM: 1.6, dangerM: 2.2, sensitivity: 0.018, communityIds: ['c-cinder', 'c-duskwater'] },
-  { id: 'g-sorrel', name: 'Upper Switchback gauge', river: 'Sorrel Torrent', coordinates: [31.05, 79.0], region: 'North Ridge', baseLevelM: 0.9, warningM: 1.8, dangerM: 2.4, sensitivity: 0.016, communityIds: ['c-sorrel', 'c-kestrel'] },
+  { id: 'g-jiadhal', name: 'Jiadhal model gauge (Gogamukh road)', river: 'Jiadhal', coordinates: [27.456, 94.44], region: 'Dhemaji', baseLevelM: 2.1, warningM: 3.0, dangerM: 3.8, sensitivity: 0.016, communityIds: ['c-gogamukh', 'c-silapathar'] },
+  { id: 'g-brahmaputra', name: 'Brahmaputra model gauge (Guwahati)', river: 'Brahmaputra', coordinates: [26.19, 91.74], region: 'Kamrup Metropolitan', baseLevelM: 1.2, warningM: 2.2, dangerM: 2.8, sensitivity: 0.01, communityIds: ['c-azara'] },
+  { id: 'g-beki', name: 'Beki model gauge (Howly road)', river: 'Beki', coordinates: [26.45, 90.99], region: 'Barpeta', baseLevelM: 0.6, warningM: 1.6, dangerM: 2.2, sensitivity: 0.018, communityIds: ['c-howly', 'c-sarthebari'] },
+  { id: 'g-burhidihing', name: 'Burhidihing model gauge (Naharkatia)', river: 'Burhidihing', coordinates: [27.3, 95.31], region: 'Dibrugarh', baseLevelM: 0.9, warningM: 1.8, dangerM: 2.4, sensitivity: 0.016, communityIds: ['c-naharkatia', 'c-tingkhong'] },
 ];
 
 /** Which community's weather series drives each gauge's catchment rainfall. */
-export const GAUGE_CATCHMENT: Record<string, string> = { 'g-tamsin': 'c-tamsin', 'g-larkspur': 'c-larkspur', 'g-cinder': 'c-cinder', 'g-sorrel': 'c-sorrel' };
+export const GAUGE_CATCHMENT: Record<string, string> = { 'g-jiadhal': 'c-gogamukh', 'g-brahmaputra': 'c-azara', 'g-beki': 'c-howly', 'g-burhidihing': 'c-naharkatia' };
 
 interface RoadOverride {
   primary?: Partial<Pick<RoadSegment, 'gaugeId' | 'bridge' | 'baseStatus' | 'baseCondition' | 'notes' | 'name'>>;
   alternate?: Partial<Pick<RoadSegment, 'gaugeId' | 'bridge' | 'baseStatus' | 'baseCondition' | 'notes' | 'name'>> | null;
 }
 
+/**
+ * SCHEMATIC access routes (simulated): a primary road, an alternate road and an air corridor per cluster, drawn
+ * between the district depot and the locality. They are not OpenStreetMap road geometry.
+ */
 const ROAD_OVERRIDES: Record<string, RoadOverride> = {
-  'c-tamsin': { primary: { name: 'Valley road via Tamsin bridge', gaugeId: 'g-tamsin', bridge: { name: 'Tamsin River bridge', condition: 'fair' } }, alternate: { name: 'Eastern hill track', baseCondition: 55 } },
-  'c-ambervale': { primary: { name: 'Lower valley road', gaugeId: 'g-tamsin' }, alternate: { name: 'Switchback ridge road', baseCondition: 50 } },
-  'c-larkspur': { primary: { name: 'Hollow Ford track', gaugeId: 'g-larkspur', bridge: { name: 'Hollow Ford bridge', condition: 'poor' } }, alternate: { name: 'Forest service road', baseCondition: 48 } },
-  'c-cinder': { primary: { name: 'Flats causeway road', gaugeId: 'g-cinder' }, alternate: { name: 'Northern farm road', baseCondition: 60 } },
-  'c-duskwater': { primary: { name: 'Foothill highway', gaugeId: 'g-cinder', bridge: { name: 'Cinder Wash bridge', condition: 'good' } } },
-  'c-sorrel': { primary: { name: 'Sorrel pass road', gaugeId: 'g-sorrel', baseCondition: 55, notes: 'Landslide-prone upper switchbacks.' }, alternate: { name: 'Old mule track', baseCondition: 35 } },
-  'c-kestrel': { primary: { name: 'Kestrel ridge track', baseStatus: 'restricted', baseCondition: 45, notes: 'Seasonal ice: light vehicles only.' }, alternate: { name: 'Northern saddle track', baseCondition: 38 } },
-  'c-stonecrest': { primary: { name: 'Escarpment single-lane road', baseStatus: 'restricted', baseCondition: 50, notes: 'Maintenance backlog; passing places only.' } },
-  'c-northwatch': { primary: { name: 'Northwatch outpost road', baseStatus: 'closed', baseCondition: 30, notes: 'Winter closure until spring.' }, alternate: { name: 'High col track', baseStatus: 'closed', baseCondition: 20, notes: 'Snowbound.' } },
+  'c-gogamukh': { primary: { name: 'District road via Jiadhal bridge', gaugeId: 'g-jiadhal', bridge: { name: 'Jiadhal river bridge (schematic)', condition: 'fair' } }, alternate: { name: 'Northern village road', baseCondition: 55 } },
+  'c-silapathar': { primary: { name: 'Silapathar district road' }, alternate: { name: 'Rural link road', baseCondition: 50 } },
+  'c-jonai': { primary: { name: 'Jonai sub-division road' }, alternate: { name: 'Forest-edge link road', baseCondition: 48 } },
+  'c-howly': { primary: { name: 'Howly road via Beki crossing', gaugeId: 'g-beki', bridge: { name: 'Beki crossing (schematic)', condition: 'good' } } },
+  'c-sarthebari': { primary: { name: 'Sarthebari road' }, alternate: { name: 'Farm road', baseCondition: 60 } },
+  'c-naharkatia': { primary: { name: 'Naharkatia embankment road', gaugeId: 'g-burhidihing', baseCondition: 55, notes: 'Embankment slips after heavy rain.' }, alternate: { name: 'Tea-estate link road', baseCondition: 35 } },
+  'c-tingkhong': { primary: { name: 'Tingkhong approach road', baseStatus: 'restricted', baseCondition: 45, notes: 'Waterlogged sections: light vehicles only.' }, alternate: { name: 'Estate service road', baseCondition: 38 } },
+  'c-chabua': { primary: { name: 'Chabua single-lane link road', baseStatus: 'restricted', baseCondition: 50, notes: 'Maintenance backlog; passing places only.' } },
+  'c-baghbar': { primary: { name: 'Baghbar char approach', baseStatus: 'closed', baseCondition: 30, notes: 'Approach submerged; boat transfer only.' }, alternate: { name: 'River-bank track', baseStatus: 'closed', baseCondition: 20, notes: 'Submerged.' } },
+  'c-azara': { primary: { name: 'Low-lying ward road', gaugeId: 'g-brahmaputra' }, alternate: { name: 'Ring road diversion', baseCondition: 62 } },
 };
 
 const ALT_CONDITION_PENALTY = 0.75;

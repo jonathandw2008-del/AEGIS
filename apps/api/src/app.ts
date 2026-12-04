@@ -14,13 +14,16 @@ import { registerEvidenceRoutes } from './routes/evidence';
 import { registerTelemetryRoutes } from './routes/telemetry';
 import { registerEventRoutes } from './routes/events';
 import { registerSimRoutes } from './routes/sim';
+import { registerRegionRoutes } from './routes/regions';
+import { registerOperatorRoutes } from './routes/operators';
+import { registerAuthRoutes, createPasswordGrant, createSessionGrant, type PasswordGrant, type SessionGrant } from './routes/auth';
 
-export interface AppDeps { sql: Sql; bus: Bus; jobs: Jobs; storage: Storage | null; idp: IdpSync }
+export interface AppDeps { sql: Sql; bus: Bus; jobs: Jobs; storage: Storage | null; idp: IdpSync; passwordGrant: PasswordGrant | null; sessionGrant: SessionGrant | null }
 
 /** Build the API (no listening) — used by the server entrypoint and by integration tests via app.inject(). */
 export async function buildApp(config: Config, overrides: Partial<AppDeps> = {}): Promise<{ app: FastifyInstance; deps: AppDeps }> {
   const app = Fastify({
-    logger: process.env.NODE_ENV === 'test' ? false : { level: process.env.LOG_LEVEL ?? 'info', redact: ['req.headers.authorization'] },
+    logger: process.env.NODE_ENV === 'test' ? false : { level: process.env.LOG_LEVEL ?? 'info', redact: ['req.headers.authorization', 'req.body.password'] },
     bodyLimit: 2 * 1024 * 1024,
     genReqId: () => crypto.randomUUID(),
   });
@@ -30,6 +33,8 @@ export async function buildApp(config: Config, overrides: Partial<AppDeps> = {})
     jobs: overrides.jobs ?? createJobs(config.redisUrl),
     storage: overrides.storage !== undefined ? overrides.storage : config.s3 ? createStorage(config.s3) : null,
     idp: overrides.idp ?? createIdpSync(config.keycloakAdmin, (m) => app.log.warn(m)),
+    passwordGrant: overrides.passwordGrant !== undefined ? overrides.passwordGrant : createPasswordGrant(config),
+    sessionGrant: overrides.sessionGrant !== undefined ? overrides.sessionGrant : createSessionGrant(config),
   };
 
   await app.register(cors, { origin: config.corsOrigins, credentials: false, methods: ['GET', 'POST', 'PUT', 'OPTIONS'], allowedHeaders: ['Authorization', 'Content-Type', 'Accept'] });
@@ -54,6 +59,9 @@ export async function buildApp(config: Config, overrides: Partial<AppDeps> = {})
   registerAuth(app, { sql: deps.sql, config });
   registerSyncRoutes(app, { ...deps, config });
   registerReadRoutes(app, deps);
+  registerRegionRoutes(app, deps);
+  registerOperatorRoutes(app, deps);
+  registerAuthRoutes(app, { sql: deps.sql, config, passwordGrant: deps.passwordGrant, sessionGrant: deps.sessionGrant });
   registerEvidenceRoutes(app, deps);
   registerTelemetryRoutes(app, deps);
   registerEventRoutes(app, deps);

@@ -88,7 +88,7 @@ function SidebarFooter() {
           <span className="relative flex size-2"><span className="absolute inset-0 animate-ping rounded-full bg-brand opacity-60" /><span className="relative size-2 rounded-full bg-brand" /></span>
           Demo environment
         </div>
-        <p className="mt-1.5 text-[11px] leading-relaxed text-fg-subtle">Fictional communities and simulated data. {simulatedDays > 0 && <>Simulation clock: <span className="mono text-fg-muted">+{simulatedDays}d</span>.</>}</p>
+        <p className="mt-1.5 text-[11px] leading-relaxed text-fg-subtle">Four Assam districts · real localities, simulated operational data. {simulatedDays > 0 && <>Simulation clock: <span className="mono text-fg-muted">+{simulatedDays}d</span>.</>}</p>
         {can('demo.reset') && (
           <NavLink to="/dashboard/settings#demo" className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-fg-muted hover:text-brand">
             <RotateCcw className="size-3" /> Demo controls

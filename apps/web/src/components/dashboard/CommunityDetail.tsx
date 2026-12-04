@@ -12,11 +12,13 @@ import { DEPOTS } from '@/data/depots';
 import { fmt, fmtCoord, fmtDate, fmtDays, fmtHours } from '@/utils/format';
 import { cn } from '@/utils/cn';
 import { DemographicBar } from './DemographicBar';
+import { EditInventoryButton, InventoryHistoryList } from '@/components/inventory/InventoryEditor';
 
 const accessTone = { good: 'success', moderate: 'info', poor: 'warning', severe: 'critical' } as const;
 
 export function CommunityDetail({ a }: { a: CommunityAssessment }) {
-  const { canOpen, scope } = useAuth();
+  const { canOpen, scope, can } = useAuth();
+  const editable = can('inventory.edit', { communityId: a.community.id });
   const c = a.community;
   const cat = useCategory();
   const deliveries = useAppStore((s) => s.deliveries).filter((d) => d.communityId === c.id && d.status !== 'completed');
@@ -94,7 +96,7 @@ export function CommunityDetail({ a }: { a: CommunityAssessment }) {
         <div className="overflow-hidden rounded-md border border-line">
           <table className="w-full text-[12px]">
             <thead className="bg-surface text-[10px] uppercase tracking-wider text-fg-subtle">
-              <tr><th className="px-3 py-2 text-left">Resource</th><th className="px-2 py-2 text-right">Stock</th><th className="px-2 py-2 text-right">Daily</th><th className="px-3 py-2 text-right">Cover</th></tr>
+              <tr><th className="px-3 py-2 text-left">Resource</th><th className="px-2 py-2 text-right">Stock</th><th className="px-2 py-2 text-right">Daily</th><th className="px-3 py-2 text-right">Cover</th>{editable && <th className="px-2 py-2"><span className="sr-only">Edit</span></th>}</tr>
             </thead>
             <tbody>
               {forecasts.map((f) => (
@@ -105,12 +107,20 @@ export function CommunityDetail({ a }: { a: CommunityAssessment }) {
                   <td className="mono px-2 py-1.5 text-right text-fg-muted">{fmt(f.stock)}<span className="text-fg-subtle"> {cat(f.resource).unit}</span>{f.incoming > 0 && <span className="block text-[10px] text-brand">+{fmt(f.incoming)} incoming</span>}</td>
                   <td className="mono px-2 py-1.5 text-right text-fg-subtle">{fmt(f.dailyDemand)}</td>
                   <td className={cn('mono px-3 py-1.5 text-right font-semibold', f.risk === 'critical' ? 'text-critical' : f.risk === 'warning' ? 'text-warning' : 'text-fg-muted')}>{fmtDays(f.stock / f.dailyDemand)}</td>
+                  {editable && <td className="px-2 py-1.5 text-right text-[11px]"><EditInventoryButton target={{ location: 'community', communityId: c.id, resource: f.resource }} /></td>}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       </section>
+
+      {scope.inScope(c.id) && (
+        <section>
+          <InventoryHistoryList filter={(e) => e.communityId === c.id && e.location === 'community'} limit={4} compact />
+          {!editable && <p className="mt-1.5 text-[10px] text-fg-subtle">Official stock is changed by administrators. Report counts, damage or receipts from Field Reporting.</p>}
+        </section>
+      )}
 
       <section>
         <h4 className="eyebrow mb-2">Predicted shortages</h4>

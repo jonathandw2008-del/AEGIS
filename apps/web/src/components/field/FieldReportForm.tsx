@@ -13,13 +13,14 @@ import { SERVER_MODE } from '@/services/api';
 import { queueEvidence } from '@/services/evidenceUpload';
 
 const SOURCES = ['Field Officer', 'Community Health Worker', 'Village Council', 'SMS Hotline', 'Partner Relief Organisation', 'Drone survey'];
-const ORDER: ReportCategory[] = ['inventory_update', 'population_change', 'resource_requirement', 'infrastructure', 'accessibility', 'weather_observation', 'flood', 'food_shortage', 'water_shortage', 'medical_emergency', 'delivery_failure'];
-const RESOURCE_CATS: ReportCategory[] = ['inventory_update', 'resource_requirement', 'food_shortage', 'water_shortage', 'medical_emergency', 'delivery_failure'];
+const ORDER: ReportCategory[] = ['inventory_update', 'stock_damage', 'supply_receipt', 'population_change', 'resource_requirement', 'infrastructure', 'accessibility', 'weather_observation', 'flood', 'food_shortage', 'water_shortage', 'medical_emergency', 'delivery_failure'];
+const RESOURCE_CATS: ReportCategory[] = ['inventory_update', 'stock_damage', 'supply_receipt', 'resource_requirement', 'food_shortage', 'water_shortage', 'medical_emergency', 'delivery_failure'];
 const ROAD_CATS: ReportCategory[] = ['infrastructure', 'accessibility', 'flood'];
+const STOCK_CATS: ReportCategory[] = ['stock_damage', 'supply_receipt'];
 
 interface Form {
   communityId: string; category: ReportCategory; resource: ResourceKey | ''; title: string; description: string; source: string; priority: Priority; confidence: number;
-  quantity: string; populationDelta: string; roadId: string; roadStatus: RoadStatus | ''; bridgeDamaged: boolean; gaugeId: string; waterRise: string;
+  quantity: string; cause: 'damaged' | 'expired' | 'lost'; populationDelta: string; roadId: string; roadStatus: RoadStatus | ''; bridgeDamaged: boolean; gaugeId: string; waterRise: string;
   rain: string; temp: string; wind: string; vis: string;
 }
 
@@ -48,7 +49,7 @@ export function FieldReportForm({ onSubmitted, compact }: { onSubmitted?: (r: Fi
   const submitReport = useAppStore((s) => s.submitReport);
   const blank = (): Form => ({
     communityId: reportable[0]?.id ?? communities[0].id, category: 'inventory_update', resource: 'food', title: '', description: '', source: 'Field Officer', priority: 'medium', confidence: 70,
-    quantity: '', populationDelta: '', roadId: '', roadStatus: '', bridgeDamaged: false, gaugeId: '', waterRise: '', rain: '', temp: '', wind: '', vis: '',
+    quantity: '', cause: 'damaged', populationDelta: '', roadId: '', roadStatus: '', bridgeDamaged: false, gaugeId: '', waterRise: '', rain: '', temp: '', wind: '', vis: '',
   });
   const [form, setForm] = useState<Form>(blank);
   const [evidence, setEvidence] = useState<Evidence[]>([]);
@@ -72,6 +73,12 @@ export function FieldReportForm({ onSubmitted, compact }: { onSubmitted?: (r: Fi
     const q = num(form.quantity);
     if (!Number.isFinite(q) || q < 0) errs.quantity = 'Enter a quantity of 0 or more.';
     else if (cat === 'resource_requirement' && q === 0) errs.quantity = 'Requirement must be greater than zero.';
+  }
+  if (STOCK_CATS.includes(cat)) {
+    const q = num(form.quantity);
+    const onHand = form.resource ? community.inventory[form.resource as ResourceKey] : 0;
+    if (!Number.isInteger(q) || q <= 0) errs.quantity = 'Enter a whole quantity greater than zero.';
+    else if (cat === 'stock_damage' && q > onHand) errs.quantity = `System shows only ${fmt(onHand)} on hand — check the figure.`;
   }
   if (cat === 'population_change') {
     const d = num(form.populationDelta);
@@ -120,6 +127,8 @@ export function FieldReportForm({ onSubmitted, compact }: { onSubmitted?: (r: Fi
     const payload: ReportPayload = {};
     if (cat === 'inventory_update' && form.resource) payload.inventory = { resource: form.resource, quantity: Math.round(num(form.quantity)) };
     if (cat === 'resource_requirement' && form.resource) payload.requirement = { resource: form.resource, quantity: Math.round(num(form.quantity)) };
+    if (cat === 'stock_damage' && form.resource) payload.stockAdjustment = { resource: form.resource, delta: -Math.round(num(form.quantity)), cause: form.cause };
+    if (cat === 'supply_receipt' && form.resource) payload.stockAdjustment = { resource: form.resource, delta: Math.round(num(form.quantity)), cause: 'received' };
     if (cat === 'population_change') payload.populationDelta = Math.round(num(form.populationDelta));
     if (ROAD_CATS.includes(cat) && form.roadId) { payload.roadId = form.roadId; if (form.roadStatus) payload.roadStatus = form.roadStatus; if (form.bridgeDamaged) payload.bridgeDamaged = true; }
     if (cat === 'flood') { if (form.gaugeId) payload.gaugeId = form.gaugeId; if (form.waterRise) payload.waterLevelRiseM = num(form.waterRise); if (form.roadId && !form.roadStatus) payload.roadStatus = 'closed'; }
@@ -156,6 +165,14 @@ export function FieldReportForm({ onSubmitted, compact }: { onSubmitted?: (r: Fi
           <Field label={cat === 'inventory_update' ? 'Counted stock on hand' : 'Additional quantity required'} htmlFor="fr-q" error={err('quantity')} hint={form.resource ? `${categories.find((c) => c.key === form.resource)?.unit}${cat === 'inventory_update' ? ` · system shows ${fmt(community.inventory[form.resource as ResourceKey])}` : ''}` : undefined}>
             <TextInput id="fr-q" inputMode="numeric" value={form.quantity} invalid={!!err('quantity')} onChange={(e) => set('quantity', e.target.value)} placeholder="0" />
           </Field>
+        )}
+        {STOCK_CATS.includes(cat) && (
+          <Field label={cat === 'stock_damage' ? 'Quantity damaged / expired / lost' : 'Quantity received'} htmlFor="fr-q" error={err('quantity')} hint={form.resource ? `${categories.find((c) => c.key === form.resource)?.unit} · system shows ${fmt(community.inventory[form.resource as ResourceKey])} on hand · applied after administrator verification` : undefined}>
+            <TextInput id="fr-q" inputMode="numeric" value={form.quantity} invalid={!!err('quantity')} onChange={(e) => set('quantity', e.target.value)} placeholder="0" />
+          </Field>
+        )}
+        {cat === 'stock_damage' && (
+          <Field label="Cause" htmlFor="fr-cause"><select id="fr-cause" className="field" value={form.cause} onChange={(e) => set('cause', e.target.value as Form['cause'])}><option value="damaged">Damaged</option><option value="expired">Expired</option><option value="lost">Lost / missing</option></select></Field>
         )}
         {cat === 'population_change' && (
           <Field label="Change in population" htmlFor="fr-p" error={err('populationDelta')} hint={`Current ${fmt(community.population)} · negative for departures`}>

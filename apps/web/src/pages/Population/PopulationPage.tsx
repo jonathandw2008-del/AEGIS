@@ -37,7 +37,7 @@ export default function PopulationPage() {
     return { ...t, vulnerability: Math.round(t.vulW / (t.population || 1)) };
   }, [assessments]);
 
-  const [selId, setSelId] = useState(() => { const c = params.get('c') ?? 'c-ambervale'; return assessments.some((x) => x.community.id === c) ? c : assessments[0].community.id; });
+  const [selId, setSelId] = useState(() => { const c = params.get('c') ?? 'c-silapathar'; return assessments.some((x) => x.community.id === c) ? c : assessments[0].community.id; });
   useEffect(() => { const c = params.get('c'); if (c && assessments.some((x) => x.community.id === c)) setSelId(c); }, [params, byId]);
   const sel = byId.get(selId) ?? assessments[0];
   const choose = (id: string) => { setSelId(id); setParams({ c: id }, { replace: true }); };
@@ -54,7 +54,7 @@ export default function PopulationPage() {
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
         <KpiCard index={0} label="Total population" value={totals.population} format={fmtCompact} icon={<Users className="size-4" />} hint={`${fmt(totals.households)} households`} />
-        <KpiCard index={1} label="Remote communities" value={assessments.length} icon={<Home className="size-4" />} to="/dashboard/map" />
+        <KpiCard index={1} label="Service clusters" value={assessments.length} icon={<Home className="size-4" />} to="/dashboard/map" />
         <KpiCard index={2} label="Children" value={totals.children} format={fmtCompact} icon={<Baby className="size-4" />} hint={`${Math.round((totals.children / totals.population) * 100)}% of population`} />
         <KpiCard index={3} label="Adults" value={totals.adults} format={fmtCompact} icon={<UserRound className="size-4" />} tone="info" hint={`${Math.round((totals.adults / totals.population) * 100)}%`} />
         <KpiCard index={4} label="Elderly residents" value={totals.elderly} format={fmtCompact} icon={<Users className="size-4" />} tone="warning" hint={`${Math.round((totals.elderly / totals.population) * 100)}%`} />
@@ -152,8 +152,8 @@ export default function PopulationPage() {
 function Comparison({ assessments, networkDemand, totalPopulation }: { assessments: CommunityAssessment[]; networkDemand: Record<ResourceKey, number>; totalPopulation: number }) {
   const cat = useCategory();
   const categories = useAppStore((s) => s.categories).filter((c) => c.enabled);
-  const [aId, setA] = useState('c-ambervale');
-  const [bId, setB] = useState('c-ironfell');
+  const [aId, setA] = useState('c-silapathar');
+  const [bId, setB] = useState('c-sonapur');
   const A = assessments.find((x) => x.community.id === aId) ?? assessments[0];
   const B = assessments.find((x) => x.community.id === bId) ?? assessments[1];
   const equal = A.community.population === B.community.population;

@@ -25,7 +25,9 @@ export default function RoutesPage() {
   const deliveries = useMemo(() => allDeliveries.filter((d) => scope.inScope(d.communityId)), [allDeliveries, scope]);
   const vehicleState = useAppStore((s) => s.vehicleState);
   const animateRoutes = useAppStore((s) => s.preferences.animateRoutes);
-  const { updateDeliveryStatus, assignVehicle, tickDeliveries, setDeliveryRoute } = useAppStore.getState();
+  const { updateDeliveryStatus, assignVehicle, tickDeliveries, setDeliveryRoute, confirmDelivery, verifyDelivery } = useAppStore.getState();
+  const operators = useAppStore((s) => s.operators);
+  const opName = (id?: string | null) => (id ? operators.find((o) => o.id === id)?.name ?? id : 'Unassigned');
   const view = (params.get('tab') as 'deliveries' | 'fleet' | 'network') || 'deliveries';
   const setView = (v: 'deliveries' | 'fleet' | 'network') => { const n = new URLSearchParams(params); n.set('tab', v); setParams(n, { replace: true }); };
   const tById = new Map(telemetry.map((t) => [t.vehicleId, t]));
@@ -42,6 +44,10 @@ export default function RoutesPage() {
   const [completeOpen, setCompleteOpen] = useState(false);
   const [delayOpen, setDelayOpen] = useState(false);
   const [delayNote, setDelayNote] = useState('');
+  const [received, setReceived] = useState('');
+  const [confirmNote, setConfirmNote] = useState('');
+  const [verifyOpen, setVerifyOpen] = useState(false);
+  const [verifyNote, setVerifyNote] = useState('');
   const selectedId = params.get('d');
   const setSelected = (id: string | null) => setParams(id ? { d: id } : view !== 'deliveries' ? { tab: view } : {}, { replace: true });
   const sel = deliveries.find((d) => d.id === selectedId) ?? null;
@@ -169,13 +175,14 @@ export default function RoutesPage() {
           title={sel ? `${sel.id} → ${name(sel.communityId)}` : ''}
           subtitle={sel && <span className="flex items-center gap-2"><DeliveryBadge status={sel.status} /> <PriorityBadge priority={sel.priority} /></span>}
           actions={
-            sel && sel.status !== 'completed' && !can('delivery.manage', { communityId: sel.communityId }) ? <Badge>{role.readOnly ? 'Read-only' : 'Outside your zones'}</Badge> :
+            sel && sel.status === 'completed' ? (sel.verification ? <Badge tone="success" dot>Verified</Badge> : can('delivery.verify') ? <Button size="sm" variant="success" icon={<CheckCircle2 className="size-3.5" />} onClick={() => { setVerifyNote(''); setVerifyOpen(true); }}>Verify completion</Button> : <Badge tone="warning" dot>Awaiting verification</Badge>) :
+            sel && !can('delivery.manage', { communityId: sel.communityId }) ? <Badge>{role.readOnly ? 'Read-only' : 'Outside your district'}</Badge> :
             sel && sel.status !== 'completed' && (
               <>
                 {sel.status === 'assigned' && <Button size="sm" icon={<PlayCircle className="size-3.5" />} onClick={() => { updateDeliveryStatus(sel.id, 'in_transit'); toast.info(`${sel.id} dispatched`, 'Status: in transit'); }}>Dispatch</Button>}
                 {sel.status === 'delayed' && <Button size="sm" icon={<PlayCircle className="size-3.5" />} onClick={() => { updateDeliveryStatus(sel.id, 'in_transit', 'Delay cleared, resumed'); toast.info(`${sel.id} resumed`); }}>Resume</Button>}
                 {sel.status === 'in_transit' && <Button size="sm" variant="danger" icon={<AlertOctagon className="size-3.5" />} onClick={() => { setDelayNote(''); setDelayOpen(true); }}>Report delay</Button>}
-                {(sel.status === 'in_transit' || sel.status === 'delayed') && <Button size="sm" variant="success" icon={<CheckCircle2 className="size-3.5" />} onClick={() => setCompleteOpen(true)}>Mark completed</Button>}
+                {(sel.status === 'in_transit' || sel.status === 'delayed') && <Button size="sm" variant="success" icon={<CheckCircle2 className="size-3.5" />} onClick={() => { setReceived(String(sel.quantity)); setConfirmNote(''); setCompleteOpen(true); }}>Confirm delivery</Button>}
                 {sel.status === 'pending' && <span className="text-[11px] text-fg-subtle">Assign a vehicle to dispatch this delivery.</span>}
               </>
             )
@@ -192,7 +199,17 @@ export default function RoutesPage() {
                 <Info label="Est. travel" value={fmtHours(sel.etaHours)} mono />
                 <Info label="Current route" value={selRoad ? selRoad.name : '—'} />
                 <Info label="Cargo weight" value={`${fmt(cargoKg(sel.resource, sel.quantity))} kg`} mono />
+                <Info label="Assigned operator" value={opName(sel.assignedOperatorId)} />
+                <Info label="Verification" value={sel.verification ? `Verified by ${sel.verification.by}` : sel.status === 'completed' ? 'Awaiting administrator' : 'After delivery'} />
               </div>
+              {sel.confirmation && (
+                <div className="rounded-md border border-line bg-surface px-3 py-2" data-testid="delivery-confirmation">
+                  <p className="eyebrow mb-1">Delivery confirmation</p>
+                  <p className="text-fg-muted">Received <span className="mono text-fg">{fmt(sel.confirmation.receivedQuantity)} {cat(sel.resource).unit}</span> of {fmt(sel.quantity)} · {sel.confirmation.by} · {fmtDateTime(sel.confirmation.at)}</p>
+                  {sel.confirmation.note && <p className="text-fg-subtle">{sel.confirmation.note}</p>}
+                  {sel.verification && <p className="mt-1 text-success">Verified by {sel.verification.by} · {fmtDateTime(sel.verification.at)}{sel.verification.note ? ` — ${sel.verification.note}` : ''}</p>}
+                </div>
+              )}
               {selRoad && selRoad.status === 'closed' && sel.status !== 'completed' && (
                 <p className="rounded-md border border-critical/30 bg-critical/[0.07] px-3 py-2 text-critical"><span className="font-semibold">Route blocked:</span> {selRoad.reasons[0]}. Choose an alternative below.</p>
               )}
@@ -259,11 +276,37 @@ export default function RoutesPage() {
       <ConfirmDialog
         open={completeOpen}
         onClose={() => setCompleteOpen(false)}
-        onConfirm={() => { if (!sel) return; updateDeliveryStatus(sel.id, 'completed'); toast.success(`${sel.id} completed`, `${fmt(sel.quantity)} ${cat(sel.resource).unit} added to ${name(sel.communityId)} stock. Forecasts and analytics updated.`); }}
-        title="Mark delivery as completed?"
-        confirmLabel="Mark completed"
-        message={sel ? <>Confirm receipt of <span className="mono text-fg">{fmt(sel.quantity)} {cat(sel.resource).unit}</span> {cat(sel.resource).shortName.toLowerCase()} at {name(sel.communityId)}. Local inventory will increase accordingly.</> : ''}
-      />
+        onConfirm={() => {
+          if (!sel) return;
+          const qty = Math.max(0, Math.min(sel.quantity, Math.round(Number(received) || 0)));
+          const res = confirmDelivery(sel.id, qty, confirmNote.trim());
+          if (!res.ok) return toast.error('Confirmation failed', res.error);
+          toast.success(`${sel.id} delivered`, `${fmt(qty)} ${cat(sel.resource).unit} added to ${name(sel.communityId)} stock. Awaiting administrator verification.`);
+        }}
+        title="Confirm delivery"
+        confirmLabel="Confirm delivery"
+        message={sel ? <>Record what arrived at {name(sel.communityId)} (dispatched <span className="mono text-fg">{fmt(sel.quantity)} {cat(sel.resource).unit}</span>). Only the received quantity is added to local inventory; an administrator then verifies completion.</> : ''}
+      >
+        <div className="space-y-3">
+          <Field label={`Received quantity${sel ? ` (${cat(sel.resource).unit})` : ''}`} htmlFor="recv-qty"><TextInput id="recv-qty" type="number" min={0} max={sel?.quantity} value={received} onChange={(e) => setReceived(e.target.value)} /></Field>
+          <Field label="Note (optional)" htmlFor="recv-note"><TextInput id="recv-note" value={confirmNote} onChange={(e) => setConfirmNote(e.target.value)} placeholder="e.g. 20 units damaged in transit" /></Field>
+        </div>
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={verifyOpen}
+        onClose={() => setVerifyOpen(false)}
+        onConfirm={() => {
+          if (!sel) return;
+          const res = verifyDelivery(sel.id, verifyNote.trim());
+          if (!res.ok) return toast.error('Verification failed', res.error);
+          toast.success(`${sel.id} verified`, 'Completion recorded in the audit trail.');
+        }}
+        title="Verify delivery completion"
+        confirmLabel="Verify completion"
+        message={sel?.confirmation ? <>{sel.confirmation.by} confirmed receipt of <span className="mono text-fg">{fmt(sel.confirmation.receivedQuantity)}</span> of {fmt(sel.quantity)} {sel ? cat(sel.resource).unit : ''}.</> : 'Mark this completed delivery as verified.'}
+      >
+        <Field label="Verification note (optional)" htmlFor="verify-note"><TextInput id="verify-note" value={verifyNote} onChange={(e) => setVerifyNote(e.target.value)} /></Field>
+      </ConfirmDialog>
       <ConfirmDialog
         open={delayOpen}
         onClose={() => setDelayOpen(false)}
@@ -347,7 +390,7 @@ function FleetPanel({ telemetry, onSelectDelivery }: { telemetry: FleetTelemetry
 function NetworkPanel() {
   const [params, setParams] = useSearchParams();
   const { env, assessments, telemetry } = useModel();
-  const cid = params.get('c') ?? 'c-tamsin';
+  const cid = params.get('c') ?? 'c-gogamukh';
   const a = assessments.find((x) => x.community.id === cid) ?? assessments[0];
   const availableVehicles = VEHICLES.filter((v) => telemetry.find((t) => t.vehicleId === v.id)?.status === 'available');
   const options = routeOptions(env.roadsByCommunity.get(a.community.id) ?? [], { weather: env.weather.get(a.community.id), priority: a.risk === 'critical' ? 'critical' : 'medium', vehicles: availableVehicles });
