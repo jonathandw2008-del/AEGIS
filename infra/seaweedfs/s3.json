@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "aegis-api",
+      "credentials": [{ "accessKey": "aegis", "secretKey": "aegis-s3-dev" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

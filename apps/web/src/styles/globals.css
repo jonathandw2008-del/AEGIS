@@ -1,0 +1,308 @@
+@import 'tailwindcss';
+@import 'leaflet/dist/leaflet.css';
+
+/* =====================================================================
+   AEGIS GLOBAL DESIGN TOKENS
+   Single source of truth. Every component, chart and map consumes these.
+   Tailwind's default palette is cleared so no unrelated colours exist.
+   ===================================================================== */
+@theme {
+  --color-*: initial;
+
+  /* Backgrounds & surfaces */
+  --color-canvas: #090a0d;
+  --color-surface: #111318;
+  --color-card: #171a20;
+  --color-elevated: #20242c;
+
+  /* Brand */
+  --color-brand: #f97316;
+  --color-brand-bright: #ff8a32;
+  --color-amber: #fbbf24;
+
+  /* Text */
+  --color-fg: #f5f5f5;
+  --color-fg-muted: #9ca3af;
+  --color-fg-subtle: #6b7280;
+
+  /* Status */
+  --color-success: #22c55e;
+  --color-warning: #f59e0b;
+  --color-critical: #ef4444;
+  --color-info: #3b82f6;
+
+  /* Lines */
+  --color-line: rgba(255, 255, 255, 0.08);
+  --color-line-strong: rgba(255, 255, 255, 0.14);
+
+  /* Utility primitives */
+  --color-white: #ffffff;
+  --color-black: #000000;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  /* Typography */
+  --font-sans: 'Manrope', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+
+  /* Radii */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-2xl: 28px;
+
+  /* Shadows & glow */
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 12px 32px -16px rgba(0, 0, 0, 0.7);
+  --shadow-elevated: 0 24px 64px -24px rgba(0, 0, 0, 0.85);
+  --shadow-glow: 0 0 0 1px rgba(249, 115, 22, 0.35), 0 8px 32px -8px rgba(249, 115, 22, 0.45);
+  --shadow-glow-soft: 0 0 48px -12px rgba(249, 115, 22, 0.35);
+
+  /* Motion */
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out-soft: cubic-bezier(0.65, 0, 0.35, 1);
+
+  /* Breakpoint additions */
+  --breakpoint-xs: 30rem;
+  --breakpoint-3xl: 112rem;
+}
+
+:root {
+  /* Non-utility tokens */
+  --duration-fast: 150ms;
+  --duration-base: 250ms;
+  --duration-slow: 500ms;
+  --glow-orange: radial-gradient(60% 60% at 50% 40%, rgba(249, 115, 22, 0.22) 0%, rgba(249, 115, 22, 0) 70%);
+  --grid-line: rgba(255, 255, 255, 0.035);
+  --sidebar-width: 264px;
+  --topbar-height: 64px;
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+  --space-page: clamp(1rem, 2.5vw, 2rem);
+
+  color-scheme: dark;
+}
+
+@layer base {
+  html {
+    background: var(--color-canvas);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    min-height: 100dvh;
+    background: var(--color-canvas);
+    font-feature-settings: 'ss01', 'cv11';
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--color-brand) 40%, transparent);
+    color: var(--color-fg);
+  }
+  *:focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+    border-radius: var(--radius-xs);
+  }
+  /* Scrollbars */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-elevated) transparent;
+  }
+  *::-webkit-scrollbar { width: 8px; height: 8px; }
+  *::-webkit-scrollbar-thumb { background: var(--color-elevated); border-radius: 8px; }
+  *::-webkit-scrollbar-track { background: transparent; }
+
+  input[type='date']::-webkit-calendar-picker-indicator { filter: invert(0.7); cursor: pointer; }
+  input[type='range'] { accent-color: var(--color-brand); }
+  input[type='checkbox'] { accent-color: var(--color-brand); }
+}
+
+@layer components {
+  .mono { font-family: var(--font-mono); font-feature-settings: 'zero'; }
+  .eyebrow {
+    font-size: 0.6875rem;
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--color-fg-subtle);
+  }
+  .surface-card {
+    background: var(--color-card);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-card);
+  }
+  .grid-bg {
+    background-image:
+      linear-gradient(var(--grid-line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+    background-size: 48px 48px;
+  }
+  .text-gradient-brand {
+    background: linear-gradient(100deg, var(--color-fg) 10%, var(--color-brand-bright) 55%, var(--color-amber) 95%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .glow-orange { background: var(--glow-orange); }
+  .field {
+    width: 100%;
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-md);
+    color: var(--color-fg);
+    font-size: 0.875rem;
+    padding: 0.55rem 0.75rem;
+    transition: border-color var(--duration-fast), box-shadow var(--duration-fast);
+  }
+  .field::placeholder { color: var(--color-fg-subtle); }
+  .field:hover { border-color: var(--color-line-strong); }
+  .field:focus { outline: none; border-color: color-mix(in srgb, var(--color-brand) 70%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand) 18%, transparent); }
+  .field[aria-invalid='true'] { border-color: var(--color-critical); }
+  select.field {
+    appearance: none;
+    padding-right: 2rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239CA3AF' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.65rem center;
+  }
+  select.field option { background: var(--color-card); }
+}
+
+/* =====================================================================
+   LEAFLET — dark treatment of OpenStreetMap tiles + AEGIS markers
+   ===================================================================== */
+.leaflet-container {
+  background: var(--color-canvas);
+  font-family: var(--font-sans);
+}
+.aegis-map .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(0.82) contrast(0.92) saturate(0.25);
+}
+.leaflet-control-zoom a,
+.leaflet-bar a {
+  background: var(--color-card) !important;
+  color: var(--color-fg) !important;
+  border-color: var(--color-line) !important;
+}
+.leaflet-control-zoom a:hover { background: var(--color-elevated) !important; color: var(--color-brand) !important; }
+.leaflet-bar { border: 1px solid var(--color-line) !important; border-radius: var(--radius-md) !important; overflow: hidden; }
+.leaflet-control-attribution {
+  background: color-mix(in srgb, var(--color-canvas) 80%, transparent) !important;
+  color: var(--color-fg-subtle) !important;
+  font-size: 10px;
+}
+.leaflet-control-attribution a { color: var(--color-fg-muted) !important; }
+.leaflet-popup-content-wrapper, .leaflet-popup-tip {
+  background: var(--color-card);
+  color: var(--color-fg);
+  border: 1px solid var(--color-line);
+  box-shadow: var(--shadow-elevated);
+}
+.leaflet-tooltip.aegis-tooltip {
+  background: var(--color-elevated);
+  color: var(--color-fg);
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: var(--shadow-elevated);
+  padding: 4px 8px;
+}
+.leaflet-tooltip.aegis-tooltip::before { display: none; }
+
+.aegis-marker { position: relative; width: 22px; height: 22px; }
+.aegis-marker .core {
+  position: absolute; inset: 5px; border-radius: 9999px;
+  background: var(--marker-color);
+  box-shadow: 0 0 0 2px var(--color-canvas), 0 0 12px var(--marker-color);
+}
+.aegis-marker .ring {
+  position: absolute; inset: 0; border-radius: 9999px;
+  border: 1.5px solid var(--marker-color); opacity: 0.55;
+}
+.aegis-marker.is-critical .ring { animation: aegis-pulse 1.8s var(--ease-out-expo) infinite; }
+.aegis-marker.is-selected .core { background: var(--color-brand); box-shadow: 0 0 0 2px var(--color-canvas), 0 0 0 4px var(--color-brand), 0 0 20px var(--color-brand); }
+.aegis-marker.is-selected .ring { border-color: var(--color-brand); opacity: 1; inset: -6px; }
+.aegis-depot {
+  width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center;
+  background: var(--color-elevated); border: 1.5px solid var(--color-brand);
+  color: var(--color-brand); box-shadow: var(--shadow-glow);
+  font: 700 10px var(--font-mono);
+}
+.aegis-vehicle {
+  width: 20px; height: 20px; border-radius: 9999px; display: grid; place-items: center;
+  background: var(--color-brand); color: var(--color-canvas);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand) 30%, transparent), 0 0 16px var(--color-brand);
+}
+.aegis-vehicle.is-delayed { background: var(--color-critical); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-critical) 30%, transparent); }
+.aegis-vehicle.is-idle { background: var(--color-elevated); color: var(--color-fg-muted); box-shadow: 0 0 0 2px var(--color-line-strong); }
+.aegis-vehicle.is-air { border-radius: 6px; }
+.aegis-gauge {
+  width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center;
+  background: var(--color-canvas); border: 1.5px solid var(--gauge-color); color: var(--gauge-color);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--gauge-color) 45%, transparent);
+}
+.aegis-wx {
+  display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; padding: 2px 6px; border-radius: 9999px;
+  background: color-mix(in srgb, var(--color-canvas) 88%, transparent); border: 1px solid var(--wx-color); color: var(--wx-color);
+  font: 700 9px var(--font-mono); transform: translate(-50%, -150%);
+}
+.aegis-comms {
+  width: 30px; height: 30px; border-radius: 9999px; border: 1.5px dashed var(--comms-color); opacity: 0.9;
+}
+.aegis-route-anim { stroke-dasharray: 6 10; animation: aegis-dash 1.2s linear infinite; }
+
+@keyframes aegis-pulse {
+  0% { transform: scale(0.8); opacity: 0.8; }
+  100% { transform: scale(2.2); opacity: 0; }
+}
+@keyframes aegis-dash { to { stroke-dashoffset: -32; } }
+@keyframes aegis-shimmer { 100% { transform: translateX(100%); } }
+
+.skeleton { position: relative; overflow: hidden; background: var(--color-elevated); border-radius: var(--radius-sm); }
+.skeleton::after {
+  content: ''; position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.05), transparent);
+  animation: aegis-shimmer 1.4s infinite;
+}
+
+/* Recharts polish */
+.recharts-cartesian-grid line { stroke: var(--color-line); }
+.recharts-text { fill: var(--color-fg-subtle); font-size: 11px; font-family: var(--font-sans); }
+.recharts-legend-item-text { color: var(--color-fg-muted) !important; font-size: 12px; }
+.recharts-surface:focus, .recharts-wrapper:focus, .recharts-sector:focus { outline: none; }
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Print-friendly report view */
+@media print {
+  html, body { background: #fff !important; color: #000 !important; }
+  .no-print { display: none !important; }
+  .print-area { display: block !important; position: static !important; color: #000 !important; }
+  .print-area * { color: #000 !important; background: transparent !important; border-color: #ccc !important; box-shadow: none !important; }
+}
+
+/* Print portal: only the report print-root is printed */
+.print-root { display: none; }
+@media print {
+  body > *:not(.print-root) { display: none !important; }
+  .print-root { display: block !important; padding: 24px; font-family: var(--font-sans); color: #000; }
+  .print-root table { width: 100%; border-collapse: collapse; font-size: 10px; }
+  .print-root th, .print-root td { border-bottom: 1px solid #ddd; padding: 4px 6px; text-align: left; }
+  .print-root h1 { font-size: 20px; margin: 0 0 4px; }
+}

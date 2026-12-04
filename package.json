@@ -1,0 +1,27 @@
+{
+  "name": "aegis",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @aegis/web",
+    "dev:api": "npm run dev -w @aegis/api",
+    "dev:worker": "npm run dev -w @aegis/worker",
+    "build": "npm run build -w @aegis/web",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "db:migrate": "npm run migrate -w @aegis/db",
+    "db:seed": "npm run seed -w @aegis/db --",
+    "stack:up": "docker compose up -d --wait postgres redis && docker compose up -d s3 keycloak",
+    "stack:down": "docker compose down"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "vitest": "^5.1.2"
+  }
+}

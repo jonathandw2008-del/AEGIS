@@ -1,0 +1,9 @@
+{
+  "name": "@aegis/core",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Shared AEGIS domain: types, roles/permissions, demo seed, rule-based model and the operations engine. Runs in the browser and on the server.",
+  "exports": { "./*": "./src/*.ts" },
+  "scripts": { "typecheck": "tsc -p tsconfig.json", "test": "vitest run" }
+}

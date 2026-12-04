@@ -1,0 +1,17 @@
+import type { Depot, Vehicle } from '../types/index';
+
+export const DEPOTS: Depot[] = [
+  { id: 'dp-central', name: 'AEGIS Central Depot', code: 'CDP', coordinates: [30.32, 78.03] },
+  { id: 'dp-north', name: 'Northern Forward Depot', code: 'NFD', coordinates: [30.73, 79.07] },
+];
+
+export const VEHICLES: Vehicle[] = [
+  { id: 'v-01', callsign: 'AEG-T01', type: 'Heavy truck', capacityNote: 'Up to 8 t', capacityKg: 8000, mode: 'road', speedFactor: 0.9, homeDepotId: 'dp-north' },
+  { id: 'v-02', callsign: 'AEG-T02', type: 'Heavy truck', capacityNote: 'Up to 8 t', capacityKg: 8000, mode: 'road', speedFactor: 0.9, homeDepotId: 'dp-central' },
+  { id: 'v-03', callsign: 'AEG-L03', type: 'Light truck', capacityNote: 'Up to 3 t', capacityKg: 3000, mode: 'road', speedFactor: 1, homeDepotId: 'dp-central' },
+  { id: 'v-04', callsign: 'AEG-L04', type: 'Light truck', capacityNote: 'Up to 3 t', capacityKg: 3000, mode: 'road', speedFactor: 1, homeDepotId: 'dp-central' },
+  { id: 'v-05', callsign: 'AEG-X05', type: '4x4 utility', capacityNote: 'Up to 1.2 t, unpaved routes', capacityKg: 1200, mode: 'road', speedFactor: 1.15, homeDepotId: 'dp-north' },
+  { id: 'v-06', callsign: 'AEG-X06', type: '4x4 utility', capacityNote: 'Up to 1.2 t, unpaved routes', capacityKg: 1200, mode: 'road', speedFactor: 1.15, homeDepotId: 'dp-north' },
+  { id: 'v-07', callsign: 'AEG-D07', type: 'Cargo drone', capacityNote: 'Up to 40 kg, medicines', capacityKg: 40, mode: 'air', speedFactor: 1, homeDepotId: 'dp-north' },
+  { id: 'v-08', callsign: 'AEG-H08', type: 'Helicopter', capacityNote: 'Up to 1.5 t, emergency only', capacityKg: 1500, mode: 'air', speedFactor: 1, homeDepotId: 'dp-central' },
+];

@@ -1,0 +1,44 @@
+# Local AEGIS backend stack. `npm run stack:up` then `npm run db:migrate && npm run db:seed`.
+name: aegis
+services:
+  postgres:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: aegis
+      POSTGRES_USER: aegis_owner
+      POSTGRES_PASSWORD: aegis_owner_dev
+    ports: ["5433:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aegis_owner -d aegis"]
+      interval: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6380:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 20
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    command: ["start-dev", "--import-realm", "--http-port=8080"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HEALTH_ENABLED: "true"
+    ports: ["8081:8080"]
+    volumes: ["./infra/keycloak:/opt/keycloak/data/import:ro"]
+
+  # S3-compatible object storage for field evidence (SeaweedFS; any S3 service works in production).
+  s3:
+    image: chrislusf/seaweedfs:latest
+    command: ["server", "-s3", "-s3.port=8333", "-s3.config=/etc/seaweedfs/s3.json", "-dir=/data", "-master.volumeSizeLimitMB=256"]
+    ports: ["8333:8333"]
+    volumes: ["s3data:/data", "./infra/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro"]
+
+volumes:
+  pgdata:
+  s3data:
