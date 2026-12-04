@@ -11,6 +11,7 @@ import { buildReport, summaryMarkdown, type ReportType } from '@/services/report
 import type { ResourceKey } from '@/types';
 import { downloadCSV, downloadFile } from '@/utils/csv';
 import { cn } from '@/utils/cn';
+import { DEMO_MODE } from '@/services/provenance';
 
 const TYPES: { type: ReportType; title: string; description: string; icon: typeof Users }[] = [
   { type: 'population', title: 'Population report', description: 'Demographics, need groups and vulnerability per community', icon: Users },
@@ -21,7 +22,7 @@ const TYPES: { type: ReportType; title: string; description: string; icon: typeo
   { type: 'verification', title: 'Verification report', description: 'Field reports and verification outcomes', icon: ShieldCheck },
   { type: 'impact', title: 'Impact report', description: 'Reach and support per community', icon: BarChart3 },
   { type: 'environment', title: 'Environment & routes report', description: 'Road, bridge, river and weather status per route', icon: CloudRain },
-  { type: 'fleet', title: 'Fleet telemetry report', description: 'Vehicle status, fuel, ETA and position (simulated)', icon: Truck },
+  { type: 'fleet', title: 'Fleet telemetry report', description: `Vehicle status, fuel, ETA and position (${DEMO_MODE ? 'simulated' : 'GPS or estimated'})`, icon: Truck },
   { type: 'alerts', title: 'Emergency alerts report', description: 'All alerts with severity, locations and actions', icon: BellRing },
   { type: 'governance', title: 'Governance & audit report', description: 'Audit trail of decisions, approvals and changes', icon: Scale },
 ];
@@ -150,7 +151,7 @@ export default function ReportsPage() {
             <thead><tr>{built.columns.map((c) => <th key={c.key}>{c.label}</th>)}</tr></thead>
             <tbody>{rows.map((r, i) => <tr key={i}>{built.columns.map((c) => <td key={c.key}>{String(r[c.key] ?? '')}</td>)}</tr>)}</tbody>
           </table>
-          <p style={{ fontSize: 10, color: '#777', marginTop: 12 }}>Real Assam districts and localities (OpenStreetMap); population, stock and operational records are simulated.</p>
+          <p style={{ fontSize: 10, color: '#777', marginTop: 12 }}>Real Assam districts and localities (OpenStreetMap); {DEMO_MODE ? 'population, stock and operational records are simulated.' : 'records from the AEGIS PostgreSQL database (initially loaded from the demo seed); risk and forecasts are model output.'}</p>
         </div>,
         document.body,
       )}

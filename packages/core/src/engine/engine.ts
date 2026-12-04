@@ -659,6 +659,11 @@ export function applyCommand<T = unknown>(world: World, cmd: Command, ctx: Engin
         const r = cmd.input;
         must('report.submit', { communityId: r.communityId });
         if (!w.communities.some((c) => c.id === r.communityId)) reject('Unknown community.');
+        if (r.location) {
+          const { lat, lng, capturedAt } = r.location;
+          if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) reject('Invalid GPS position.');
+          if (!(new Date(capturedAt).getTime() <= new Date(ctx.now).getTime() + 120_000)) reject('GPS capture time is invalid.');
+        }
         const id = newId(() => { const n = w.seq; set({ seq: n + 1 }); return `FR-${1100 + n}${ctx.idSuffix ?? ''}`; });
         if (w.reports.some((x) => x.id === id)) reject('Duplicate report id — refresh and retry.');
         const origin = ctx.offline ? 'offline' : 'online';

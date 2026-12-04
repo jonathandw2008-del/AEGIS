@@ -18,6 +18,8 @@ export interface AlertInputs {
   categories: ResourceCategory[];
   alertStates: Record<string, AlertStateRecord>;
   offline: boolean;
+  /** false in server mode: alerts are labelled MODELLED (rule-based model on database/feed inputs), not SIMULATED. */
+  simulation?: boolean;
 }
 
 export const SEVERITY_RANK: Record<AlertSeverity, number> = { critical: 0, high: 1, medium: 2, low: 3 };
@@ -47,6 +49,16 @@ export function buildAlerts(inp: AlertInputs): EmergencyAlert[] {
   inp.env.hydro.forEach((h) => {
     if (h.risk === 'stable') return;
     const g = inp.env.gauges.find((x) => x.id === h.gaugeId)!;
+    if (h.source === 'UNAVAILABLE') {
+      // No gauge feed: only verified field reports can raise a flood alert, and no level is invented.
+      out.push({
+        id: `flood:${g.id}`, kind: 'flood', severity: 'high', title: `Flooding reported on the ${g.river}`,
+        detail: `Verified field report of flooding near ${g.name.replace(/ model gauge.*/, '')}. No river-gauge feed is configured, so the level is unknown.`,
+        recommendedAction: 'Confirm crossings with field teams and plan alternate or air routes for affected communities.',
+        communityIds: g.communityIds, link: '/dashboard/environment?tab=hydro',
+      } as never);
+      return;
+    }
     const now = h.levelM >= g.dangerM;
     out.push({
       id: `flood:${g.id}`, kind: 'flood', severity: now ? 'critical' : h.levelM >= g.warningM ? 'high' : 'medium',
@@ -136,7 +148,7 @@ export function buildAlerts(inp: AlertInputs): EmergencyAlert[] {
   return out
     .map((a) => {
       const st = inp.alertStates[a.id];
-      return { ...a, status: st?.status ?? 'active', at: st?.firstSeen ?? now, source: inp.offline ? 'PROVISIONAL' : 'SIMULATED' } as EmergencyAlert;
+      return { ...a, status: st?.status ?? 'active', at: st?.firstSeen ?? now, source: inp.offline ? 'PROVISIONAL' : inp.simulation === false ? 'MODELLED' : 'SIMULATED' } as EmergencyAlert;
     })
     .sort((a, b) => (a.status === 'resolved') !== (b.status === 'resolved') ? (a.status === 'resolved' ? 1 : -1) : SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
 }

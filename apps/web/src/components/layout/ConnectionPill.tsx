@@ -9,6 +9,7 @@ import { toast } from '@/store/useToastStore';
 import { timeAgo } from '@/utils/format';
 import { cn } from '@/utils/cn';
 import { Popover } from './Popover';
+import { DEMO_MODE } from '@/services/provenance';
 
 const ICON: Record<ConnectionState, typeof Wifi> = { ONLINE: Wifi, OFFLINE: WifiOff, SYNCING: Loader2, 'SYNC PENDING': RefreshCcw, 'SYNC CONFLICT': AlertTriangle };
 
@@ -24,7 +25,7 @@ export function ConnectionPill() {
   const sync = async () => {
     const r = await runSync();
     if (r.conflicts) toast.error(`${r.conflicts} conflict(s) need review`, 'Open Offline & Sync to reconcile.');
-    else toast.success('Sync complete', `${r.synced} change(s) sent to HQ (simulated endpoint).`);
+    else toast.success('Sync complete', `${r.synced} change(s) sent to ${DEMO_MODE ? 'HQ (simulated endpoint)' : 'the AEGIS server'}.`);
   };
 
   return (

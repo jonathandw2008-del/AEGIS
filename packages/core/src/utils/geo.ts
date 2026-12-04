@@ -40,3 +40,34 @@ export function pointAlong(points: LatLng[], t: number): LatLng {
   const q = points[Math.min(i + 1, points.length - 1)];
   return [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f];
 }
+
+/** Ray-casting point-in-polygon for GeoJSON rings ([lng, lat] order); holes after the first ring are excluded. */
+export function pointInMultiPolygon([lat, lng]: LatLng, polygons: number[][][][]): boolean {
+  const inRing = (ring: number[][]) => {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i];
+      const [xj, yj] = ring[j];
+      if ((yi > lat) !== (yj > lat) && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  };
+  return polygons.some(([outer, ...holes]) => inRing(outer) && !holes.some(inRing));
+}
+
+/** Approximate distance (km) from a point to a polyline (equirectangular projection; fine at district scale). */
+export function distanceToPolylineKm(p: LatLng, line: LatLng[]): number {
+  if (!line.length) return Infinity;
+  const k = Math.cos((p[0] * Math.PI) / 180);
+  const xy = ([la, ln]: LatLng) => [ln * k * 111.32, la * 110.57] as const;
+  const [px, py] = xy(p);
+  let best = Infinity;
+  for (let i = 0; i < line.length; i++) {
+    const [ax, ay] = xy(line[i]);
+    const [bx, by] = xy(line[Math.min(i + 1, line.length - 1)]);
+    const dx = bx - ax, dy = by - ay;
+    const t = dx || dy ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy))) : 0;
+    best = Math.min(best, Math.hypot(px - (ax + t * dx), py - (ay + t * dy)));
+  }
+  return best;
+}

@@ -28,6 +28,7 @@ export function registerTelemetryRoutes(app: FastifyInstance, { sql, bus }: { sq
     if (!h.startsWith('Device ')) return reply.code(401).send({ error: 'Device token required.' });
     const p = pingSchema.safeParse(req.body);
     if (!p.success) return reply.code(400).send({ error: 'Invalid telemetry', issues: p.error.issues });
+    if (p.data.recordedAt && new Date(p.data.recordedAt).getTime() > Date.now() + 120_000) return reply.code(400).send({ error: 'recordedAt is in the future.' });
     const hash = sha256(h.slice(7).trim());
     const vehicleId = await sql.begin(async (tx) => {
       await setContext(tx, SYSTEM);
@@ -39,8 +40,10 @@ export function registerTelemetryRoutes(app: FastifyInstance, { sql, bus }: { sq
       await tx`select pg_advisory_xact_lock(${WRITE_LOCK})`;
       const before = await loadWorld(tx);
       const vs = before.vehicleState[tok.vehicle_id];
-      if (vs) {
-        const after = { ...before, vehicleState: { ...before.vehicleState, [tok.vehicle_id]: { ...vs, lastPingAt: at, ...(p.data.fuelPct !== undefined ? { fuelPct: p.data.fuelPct } : {}) } } };
+      // Keep only the newest fix (late-arriving older readings are stored in history but don't move the vehicle back).
+      if (vs && (!vs.gps || new Date(vs.gps.recordedAt).getTime() <= new Date(at).getTime())) {
+        const gps = { lat: p.data.lat, lng: p.data.lng, recordedAt: at, ...(p.data.speedKph !== undefined ? { speedKph: p.data.speedKph } : {}) };
+        const after = { ...before, vehicleState: { ...before.vehicleState, [tok.vehicle_id]: { ...vs, lastPingAt: at, gps, ...(p.data.fuelPct !== undefined ? { fuelPct: p.data.fuelPct } : {}) } } };
         await persistDiff(tx, before, after, { actor: `Device ${tok.vehicle_id}`, actorId: null, deviceId: `vehicle:${tok.vehicle_id}` });
       }
       return tok.vehicle_id;

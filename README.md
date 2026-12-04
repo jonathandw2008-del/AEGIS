@@ -225,10 +225,13 @@ Stock is held at the **four district depots** (Guwahati → Kamrup Metropolitan,
 |---|---|---|
 | OpenStreetMap boundaries / localities | Integrated (static, verified, ODbL attribution) | Nothing. Regenerate with `infra/geo/fetch-boundaries.md` |
 | OpenStreetMap map tiles | Integrated | Nothing (respect the OSM tile usage policy; use a tile provider for production traffic) |
-| OSM road network | **Not integrated.** Routes are schematic depot → locality lines labelled simulated | A routing engine (e.g. OSRM/GraphHopper with an Assam extract) |
-| Weather — Open-Meteo | **Integrated** (`WEATHER_ADAPTER=open-meteo`; `.env.example` ships `simulated` so the stack runs offline. The worker fetches every 30 min, no key needed). Shown as LIVE, then STALE if fetches stop | Nothing. Set `WEATHER_ADAPTER=simulated` to go back to simulated weather |
-| Weather — IMD | **Not integrated** | IMD API access / credentials and an adapter |
-| River levels — CWC | **Not integrated.** River gauges are model gauges with demo thresholds, not CWC stations or danger levels | A CWC data feed; then `GAUGE_ADAPTER=http-json` with `GAUGE_FEED_URL` |
+| OSM roads, places, health facilities | **Integrated** (server mode). The worker downloads motorway–tertiary roads (with `bridge` tags), towns/villages and hospitals/clinics per district from Overpass (mirror fallback, retries) daily into `geo_features`; `GET /geo/features` serves them scoped to the operator's districts. Map layer "OSM roads & bridges" | Nothing (`OSM_FEED=disabled` turns it off; `OVERPASS_URLS` sets mirrors) |
+| Road routing — OSRM | **Integrated** (server mode). `GET /routing/route` returns real routes, distances, ETAs and alternatives from OSRM over OSM, plus every reported hazard (operator closures, field reports with GPS distance to the route, CWC/IMD warnings, OSM bridges on the route). Never presented as safe | Demo mode uses the public OSRM demo server (fair-use, no SLA). Set `OSRM_URL` to your own OSRM for operations (required in production) |
+| Planning routes | Schematic depot → locality segments with modelled status, labelled SIMULATED, still used for scoring and auto-delay | — |
+| Weather — Open-Meteo | **Integrated** (`WEATHER_ADAPTER=open-meteo`; `.env.example` ships `simulated` so the stack runs offline. The worker fetches every 30 min, no key needed). Shown as LIVE, then STALE if fetches stop. A public model forecast, not IMD | Nothing |
+| Weather — IMD | **Adapter built, not active.** `api.imd.gov.in` answers 401 "API key missing" without an onboarded key; the source shows "Credentials required" | Register for IMD API access, set `IMD_API_KEY` (worker only). Optionally `IMD_DISTRICT_ALIASES`. Fetches district warnings (5-day codes/colours, heavy-rain flags) and district rainfall every 30 min |
+| River levels — CWC FFS | **Integrated (partial).** The public "stations above warning level" list is fetched every 15 min and shown as authoritative warnings. It carries station codes, level, status and trend only | To place stations in districts, set `CWC_STATION_REGIONS={"<stationCode>":"<district>"}`. Station names, coordinates and thresholds (`/iam/api`) did not respond without a portal session, so gauge charts stay SIMULATED |
+| CWC station metadata, NWDP, Bhuvan/NRSC | **Not integrated** (checked 2026-12-04): CWC metadata needs a portal session, NWDP has no public API without registration, Bhuvan needs a token | Access approval / credentials from each agency |
 
 ## Role-based portals
 
@@ -329,6 +332,10 @@ Inside `apps/web/src`, the `@/types`, `@/data`, `@/auth` and pure `@/services` m
 | `GET /sync/pull?since=<cursor>&scope=<hash>` | Changes since the cursor (full world when scope changes) |
 | `POST /commands/:name` + REST aliases | `/allocation-requests`, `/allocation-requests/:id/review`, `/reports`, `/reports/:id/verify`, `/operators/:id` … |
 | `GET /model/latest`, `/alerts`, `/analytics/daily`, `/feeds/status` | Worker-computed snapshots |
+| `GET /feeds/sources` | Every real-world source: state (connected / error / credentials required / not configured / unavailable), last success, coverage, reason |
+| `GET /hydro/cwc`, `GET /weather/imd` | Latest CWC above-warning snapshot and IMD district records (district rows scoped by zone) |
+| `GET /geo/features?layers=roads,places,health` | Cached OSM features as GeoJSON (scoped by zone) |
+| `GET /routing/route?communityId=&depotId=` | OSRM routes + reported hazards (rate-limited; zone-checked) |
 | `GET /audit`, `/audit/verify` | Scoped audit trail, hash-chain verification |
 | `GET /gis/communities-near` | PostGIS nearest communities (scoped) |
 | `POST /evidence/upload-url`, `GET /evidence/:id/url` | Presigned S3 upload/download, zone-checked |
@@ -372,7 +379,9 @@ components/, pages/    UI: one folder per route
   - Weather: `WEATHER_ADAPTER=simulated` (default) or `open-meteo`. Open-Meteo is free and needs no key; only community coordinates are sent.
   - River gauges: `GAUGE_ADAPTER=simulated` (default) or `http-json` with `GAUGE_FEED_URL`, which must return `[{gaugeId, levelM, recordedAt}]`.
 - The simulated adapters write nothing. The model keeps its transparent rule-based simulation, labelled SIMULATED.
-- Vehicle positions are interpolated from delivery progress, never shown as live GPS. Real positions can be posted to `POST /telemetry` with a device token.
+- External feeds (`apps/worker/src/external.ts`, own queue `aegis-feeds`): CWC FFS (15 min), IMD (30 min, needs `IMD_API_KEY`), OSM Overpass (daily, retries missing districts). Each attempt updates `feed_status`; readings go to `external_observations` (source, coordinates when provided, observation and fetch time) and `geo_features`. A failed fetch keeps the last good data; nothing simulated is ever written there.
+- Vehicles: a vehicle with a registered tracker (`POST /telemetry`, device token) is shown at its last real fix — LIVE, then STALE after 15 min. Vehicles without a tracker keep simulated, labelled positions. No GPS position is ever synthesised.
+- Field reports: "Attach device GPS" uses the browser Geolocation API. Reports with a fix inside their district are verified locations; outside the district they are flagged unverified; without a fix they are placed at the locality (OSM coordinates) and labelled approximate.
 
 ### Demo walkthrough
 1. **Flood chain** — Verification → `FR-1055` → Verify. The Jiadhal model gauge (Dhemaji) rises above its danger level, the Gogamukh primary road closes, the Gogamukh delivery is blocked, routes switch to alternates, lead times and risk rise, and flood / road / delay alerts appear.
@@ -402,6 +411,10 @@ The root `.env` is read by the API, worker, migrations and seed (see `.env.examp
 | `DEMO_PASSWORD_*` | Development passwords for the default accounts (`ADMIN`, `KAMRUP`, `DIBRUGARH`, `DHEMAJI`, `BARPETA`, `ANALYST`) |
 | `S3_ENDPOINT`, `S3_PUBLIC_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | Evidence storage |
 | `WEATHER_ADAPTER`, `GAUGE_ADAPTER`, `GAUGE_FEED_URL` | Feed adapters (see above) |
+| `IMD_API_KEY`, `IMD_DISTRICT_ALIASES` | Worker only. IMD bearer key (never sent to the browser) and optional district-name aliases |
+| `CWC_FEED`, `CWC_FFS_URL`, `CWC_STATION_REGIONS` | CWC feed (`disabled` turns it off), endpoint override, station-code → district map (JSON) |
+| `OSM_FEED`, `OVERPASS_URLS` | OSM download (`disabled` turns it off) and comma-separated Overpass mirrors |
+| `OSRM_URL` | API routing server. Demo default: public OSRM demo server. Production: must be set (or `disabled`) |
 | `DELIVERY_SIM_INTERVAL_S`, `AUTO_DELAY_ON_CLOSURE` | Worker: demo delivery movement interval, and holding deliveries at closed roads |
 
 Web (`apps/web/.env.local`): `VITE_USE_MOCK_API`, `VITE_API_BASE_URL`, `VITE_OIDC_AUTHORITY`, `VITE_OIDC_CLIENT_ID`. No secrets live in the frontend.

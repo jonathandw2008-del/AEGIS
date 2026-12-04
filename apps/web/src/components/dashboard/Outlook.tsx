@@ -8,6 +8,7 @@ import { disruptionOf } from '@/services/environmentService';
 import { cn } from '@/utils/cn';
 import { fmt } from '@/utils/format';
 import type { ResourceForecast } from '@/types';
+import { MODEL_SOURCE } from '@/services/provenance';
 
 type H = '3' | '7' | '14';
 
@@ -81,7 +82,7 @@ export function OutlookPanel({ className, compact }: { className?: string; compa
         icon={<Telescope className="size-4" />}
         actions={
           <div className="flex items-center gap-2">
-            <SourceTag source={offline ? 'PROVISIONAL' : 'SIMULATED'} />
+            <SourceTag source={offline ? 'PROVISIONAL' : MODEL_SOURCE} />
             <Tabs value={h} onChange={setH} tabs={[{ value: '3', label: '3 d' }, { value: '7', label: '7 d' }, { value: '14', label: '14 d' }]} />
           </div>
         }

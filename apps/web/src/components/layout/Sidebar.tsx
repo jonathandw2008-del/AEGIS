@@ -8,6 +8,8 @@ import { cn } from '@/utils/cn';
 import { navForRole } from './nav';
 import { useSyncStatus } from '@/hooks/useConnectivity';
 import { useAuth } from '@/hooks/useAuth';
+import { SERVER_MODE } from '@/services/api';
+import { timeAgo } from '@/utils/format';
 
 export function Sidebar({ onNavigate, onClose, mobile }: { onNavigate?: () => void; onClose?: () => void; mobile?: boolean }) {
   const reports = useAppStore((s) => s.reports);
@@ -80,16 +82,30 @@ export function Sidebar({ onNavigate, onClose, mobile }: { onNavigate?: () => vo
 
 function SidebarFooter() {
   const simulatedDays = useAppStore((s) => s.simulatedDays);
+  const backendMode = useAppStore((s) => s.backendMode);
+  const pullError = useAppStore((s) => s.pullError);
+  const serverLoadedAt = useAppStore((s) => s.serverLoadedAt);
   const { can } = useAuth();
+  // Demo controls exist only in the browser demo or when the backend runs with AEGIS_MODE=demo.
+  const demoControls = can('demo.reset') && (!SERVER_MODE || backendMode === 'demo');
   return (
-    <div className="border-t border-line p-4">
+    <div className="border-t border-line p-4" data-testid="environment-footer">
       <div className="rounded-lg border border-dashed border-brand/25 bg-brand/[0.04] p-3">
         <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-brand-bright">
           <span className="relative flex size-2"><span className="absolute inset-0 animate-ping rounded-full bg-brand opacity-60" /><span className="relative size-2 rounded-full bg-brand" /></span>
-          Demo environment
+          {SERVER_MODE ? 'Server mode' : 'Demo environment'}
         </div>
-        <p className="mt-1.5 text-[11px] leading-relaxed text-fg-subtle">Four Assam districts · real localities, simulated operational data. {simulatedDays > 0 && <>Simulation clock: <span className="mono text-fg-muted">+{simulatedDays}d</span>.</>}</p>
-        {can('demo.reset') && (
+        {SERVER_MODE ? (
+          <p className="mt-1.5 text-[11px] leading-relaxed text-fg-subtle">
+            Records from PostgreSQL via the AEGIS API · Keycloak sign-in. Risk, forecasts and alerts are MODELLED; feeds are LIVE only when fetched.
+            {pullError ? <span className="block text-critical" data-testid="pull-error">Server data not refreshed: {pullError}{serverLoadedAt ? ` · last loaded ${timeAgo(serverLoadedAt)}` : ' · no server data loaded yet'}.</span>
+              : serverLoadedAt ? <span className="block">Database loaded {timeAgo(serverLoadedAt)}.</span> : <span className="block">Loading from the server…</span>}
+            {backendMode === 'demo' && <span className="block">Backend AEGIS_MODE=demo: simulation controls enabled{simulatedDays > 0 ? <> · clock <span className="mono text-fg-muted">+{simulatedDays}d</span></> : ''}.</span>}
+          </p>
+        ) : (
+          <p className="mt-1.5 text-[11px] leading-relaxed text-fg-subtle">Four Assam districts · real localities, simulated operational data. {simulatedDays > 0 && <>Simulation clock: <span className="mono text-fg-muted">+{simulatedDays}d</span>.</>}</p>
+        )}
+        {demoControls && (
           <NavLink to="/dashboard/settings#demo" className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-fg-muted hover:text-brand">
             <RotateCcw className="size-3" /> Demo controls
           </NavLink>

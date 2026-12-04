@@ -27,6 +27,9 @@ const SOURCE_HINT: Record<DataSource, string> = {
   MANUAL: 'Entered or verified by an operator',
   STALE: 'Older than the freshness window',
   PROVISIONAL: 'Calculated offline — will be confirmed after sync',
+  DATABASE: 'Stored in the AEGIS PostgreSQL database',
+  MODELLED: 'Computed by the AEGIS rule-based model from database and feed inputs — not an external live feed',
+  UNAVAILABLE: 'No source configured or the feed has not succeeded — no value is shown',
 };
 /** Data-provenance label used on every data panel. */
 export const SourceTag = ({ source, className }: { source: DataSource; className?: string }) => (

@@ -28,4 +28,4 @@ export const riskLabel: Record<RiskLevel, string> = { critical: 'Critical', warn
 
 export const severityTone: Record<AlertSeverity, Tone> = { critical: 'critical', high: 'brand', medium: 'warning', low: 'neutral' };
 export const roadTone: Record<RoadStatus, Tone> = { open: 'success', restricted: 'warning', closed: 'critical' };
-export const sourceTone: Record<DataSource, Tone> = { LIVE: 'success', SIMULATED: 'neutral', CACHED: 'info', MANUAL: 'brand', STALE: 'warning', PROVISIONAL: 'warning' };
+export const sourceTone: Record<DataSource, Tone> = { LIVE: 'success', SIMULATED: 'neutral', CACHED: 'info', MANUAL: 'brand', STALE: 'warning', PROVISIONAL: 'warning', DATABASE: 'info', MODELLED: 'brand', UNAVAILABLE: 'neutral' };

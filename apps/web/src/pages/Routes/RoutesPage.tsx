@@ -9,11 +9,13 @@ import { cargoKg, deliveryRoad, routeOptions } from '@/services/routeService';
 import { useModel, useCategory, useCommunityName } from '@/hooks/useModel';
 import { useAppStore } from '@/store/useAppStore';
 import { useAuth } from '@/hooks/useAuth';
+import { RoadRoutePanel } from '@/components/dashboard/RoadRoutePanel';
 import { toast } from '@/store/useToastStore';
 import { DEPOTS, VEHICLES } from '@/data/depots';
 import type { Delivery, DeliveryStatus, FleetTelemetry, Priority, RouteOption } from '@/types';
 import { fmt, fmtDateTime, fmtHours, timeAgo } from '@/utils/format';
 import { cn } from '@/utils/cn';
+import { MODEL_SOURCE, DEMO_MODE } from '@/services/provenance';
 
 const ACTIVE: DeliveryStatus[] = ['pending', 'assigned', 'in_transit', 'delayed'];
 
@@ -112,10 +114,10 @@ export default function RoutesPage() {
         eyebrow={role.id === 'coordinator' ? `Deliveries & vehicles · ${scope.zones.join(' & ')}` : role.readOnly ? 'Fleet & delivery data · read-only' : 'Route Optimisation & Fleet'}
         title={role.id === 'coordinator' ? 'Deliveries & assigned vehicles' : role.readOnly ? 'Fleet & delivery performance' : 'Routes & fleet'}
         description={role.id === 'coordinator'
-          ? 'Track deliveries into your zones, reroute around closures and manage vehicles assigned to your depots. Positions and ETAs are simulated — there is no live GPS tracking.'
+          ? `Track deliveries into your zones, reroute around closures and manage vehicles assigned to your depots. Positions and ETAs are ${DEMO_MODE ? 'simulated' : 'estimated from delivery progress'} unless a vehicle has a registered GPS tracker (shown LIVE, or STALE when old).`
           : role.readOnly
-            ? 'Delivery records, route scoring and simulated telemetry for analysis. Read-only — dispatch, rerouting and fleet actions are reserved for operations roles.'
-            : 'Deliveries, route options scored on distance, time, condition, weather, flood risk and vehicle capacity, plus simulated fleet telemetry. Positions and ETAs are simulated — there is no live GPS tracking.'}
+            ? `Delivery records, route scoring and ${DEMO_MODE ? 'simulated' : 'estimated'} telemetry for analysis. Read-only — dispatch, rerouting and fleet actions are reserved for operations roles.`
+            : `Deliveries, route options scored on distance, time, condition, weather, flood risk and vehicle capacity, plus fleet telemetry. Vehicle positions are ${DEMO_MODE ? 'simulated' : 'estimated from delivery progress'} unless the vehicle has a registered GPS tracker (LIVE, or STALE after 15 min); real OSRM road routes are under Route options.`}
         actions={can('simulation.run') && <Button variant={sim ? 'primary' : 'secondary'} disabled={offline} icon={sim ? <Pause className="size-4" /> : <Play className="size-4" />} onClick={() => setSim((s) => !s)}>{offline ? 'Telemetry paused (offline)' : sim ? 'Pause simulation' : 'Simulate movement'}</Button>}
       />
 
@@ -145,7 +147,7 @@ export default function RoutesPage() {
                 {DEPOTS.map((d) => <DepotMarker key={d.id} d={d} />)}
               </BaseMap>
               <MapLegend />
-              <div className="pointer-events-none absolute bottom-3 right-3 z-[500]"><SourceTag source={offline ? 'CACHED' : 'SIMULATED'} /></div>
+              <div className="pointer-events-none absolute bottom-3 right-3 z-[500]"><SourceTag source={offline ? 'CACHED' : MODEL_SOURCE} /></div>
               {sim && <div className="pointer-events-none absolute right-3 top-3 z-[500] flex items-center gap-1.5 rounded-sm border border-brand/40 bg-canvas/85 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-brand"><span className="size-1.5 animate-pulse rounded-full bg-brand" />Simulation running</div>}
             </div>
           </Card>
@@ -216,7 +218,7 @@ export default function RoutesPage() {
 
               <div className="rounded-md border border-line bg-surface p-3">
                 <div className="flex items-center justify-between">
-                  <span className="eyebrow">Route progress (simulated)</span>
+                  <span className="eyebrow">Route progress ({DEMO_MODE ? 'simulated' : 'estimated'})</span>
                   <span className="mono text-fg">{Math.round(sel.progress * 100)}%</span>
                 </div>
                 <Meter className="mt-2" value={sel.progress} tone={sel.status === 'delayed' ? 'critical' : sel.status === 'completed' ? 'success' : 'brand'} />
@@ -371,7 +373,7 @@ function FleetPanel({ telemetry, onSelectDelivery }: { telemetry: FleetTelemetry
     { key: 'f', header: 'Fuel', sortValue: (t) => t.fuelPct, cell: (t) => <div className="flex w-24 items-center gap-2"><Meter value={t.fuelPct} max={100} tone={t.fuelPct < 20 ? 'critical' : t.fuelPct < 40 ? 'warning' : 'success'} /><span className="mono text-[10px]">{t.fuelPct}%</span></div> },
     { key: 'spd', header: 'Speed', align: 'right', sortValue: (t) => t.speedKph, cell: (t) => <span className="mono text-xs">{t.speedKph} km/h</span>, hideBelow: 'lg' },
     { key: 'pos', header: 'Position', cell: (t) => <span className="mono text-[11px] text-fg-subtle">{t.position[0].toFixed(3)}, {t.position[1].toFixed(3)}</span>, hideBelow: 'lg' },
-    { key: 'ping', header: 'Last ping', cell: (t) => <span className="flex items-center gap-1.5 text-[11px]"><SourceTag source={t.source} />{timeAgo(t.lastPingAt)}</span>, hideBelow: 'md' },
+    { key: 'ping', header: 'Last ping', cell: (t) => <span className="flex items-center gap-1.5 text-[11px]" title={t.positionSource === 'gps' ? 'Position from the vehicle GPS tracker' : (DEMO_MODE ? 'No tracker: simulated position' : 'No tracker: position estimated from delivery progress')}><SourceTag source={t.source} />{t.positionSource === 'gps' ? `GPS ${timeAgo(t.lastPingAt)}` : DEMO_MODE ? 'simulated' : 'estimated'}</span>, hideBelow: 'md' },
     { key: 'a', header: '', align: 'right', cell: (t) => (!can('fleet.manage', { vehicleId: t.vehicleId }) ? <span className="text-[10px] text-fg-subtle">view only</span> :
       <span className="flex justify-end gap-1">
         <Button size="sm" variant="ghost" disabled={t.fuelPct >= 99} onClick={() => { refuelVehicle(t.vehicleId); toast.success('Refuelled', `${VEHICLES.find((v) => v.id === t.vehicleId)?.callsign} at 100%.`); }} aria-label="Refuel"><Fuel className="size-3.5" /></Button>
@@ -381,7 +383,7 @@ function FleetPanel({ telemetry, onSelectDelivery }: { telemetry: FleetTelemetry
   ];
   return (
     <Card>
-      <CardHeader title={scope.global ? 'Fleet telemetry' : 'Assigned vehicles'} subtitle={scope.global ? 'Simulated GPS position, fuel, speed, ETA and availability. Frozen at the last ping while offline.' : 'Vehicles based at depots serving your zones or delivering into them (simulated telemetry).'} icon={<Truck className="size-4" />} />
+      <CardHeader title={scope.global ? 'Fleet telemetry' : 'Assigned vehicles'} subtitle={scope.global ? (DEMO_MODE ? 'Simulated GPS position' : 'GPS (where tracked) or estimated position') + ', fuel, speed, ETA and availability. Frozen at the last ping while offline.' : 'Vehicles based at depots serving your zones or delivering into them (simulated telemetry).'} icon={<Truck className="size-4" />} />
       <DataTable className="mt-3" rows={telemetry} columns={cols} rowKey={(t) => t.vehicleId} pageSize={10} />
     </Card>
   );
@@ -395,6 +397,7 @@ function NetworkPanel() {
   const availableVehicles = VEHICLES.filter((v) => telemetry.find((t) => t.vehicleId === v.id)?.status === 'available');
   const options = routeOptions(env.roadsByCommunity.get(a.community.id) ?? [], { weather: env.weather.get(a.community.id), priority: a.risk === 'critical' ? 'critical' : 'medium', vehicles: availableVehicles });
   return (
+    <div className="space-y-4">
     <Card>
       <CardHeader
         title={`Route options · ${a.community.name}`}
@@ -413,5 +416,7 @@ function NetworkPanel() {
         </div>
       </div>
     </Card>
+    <RoadRoutePanel communityId={a.community.id} />
+    </div>
   );
 }

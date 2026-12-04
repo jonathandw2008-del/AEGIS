@@ -8,6 +8,7 @@ import { simulatedRoute, pointAlong, type LatLng } from '@/utils/geo';
 import { hashString } from '@/utils/random';
 import { C } from '@/utils/tokens';
 import { cn } from '@/utils/cn';
+import { DEMO_MODE } from '@/services/provenance';
 
 export const MAP_CENTER: LatLng = OPERATING_AREA.center;
 
@@ -85,14 +86,14 @@ export function BaseMap({ children, fit, flyTo, className, scrollWheelZoom = tru
   return (
     <div className={cn('aegis-map relative isolate overflow-hidden', className)}>
       <MapContainer center={MAP_CENTER} zoom={7} minZoom={6} maxZoom={14} scrollWheelZoom={scrollWheelZoom} className="h-full w-full" attributionControl>
-        <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · District boundaries © OpenStreetMap (ODbL) · Simulated AEGIS overlay' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
+        <TileLayer attribution={`&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · District boundaries © OpenStreetMap (ODbL) · ${DEMO_MODE ? 'Simulated AEGIS overlay' : 'AEGIS overlay: database records + model output'}`} url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
         <InvalidateOnResize />
         {fit && <FitBounds points={fit} />}
         {flyTo !== undefined && <FlyTo target={flyTo} />}
         {children}
       </MapContainer>
       <div className="pointer-events-none absolute left-14 top-3 z-[500] rounded-sm border border-dashed border-line-strong bg-canvas/80 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-fg-subtle backdrop-blur">
-        OSM district boundaries · simulated data & routes
+        OSM district boundaries · {DEMO_MODE ? 'simulated data & routes' : 'schematic planning routes'}
       </div>
     </div>
   );
@@ -212,17 +213,20 @@ export function BridgeMarker({ road, from, to }: { road: RoadState; from: LatLng
 }
 
 export function GaugeMarker({ g, h, onSelect }: { g: RiverGauge; h: HydrologicalRisk; onSelect?: (id: string) => void }) {
-  const color = riskVar(h.risk);
+  const na = h.source === 'UNAVAILABLE';
+  const color = na ? (h.reportedFlooding ? riskVar(h.risk) : 'var(--color-fg-subtle)') : riskVar(h.risk);
   const icon = L.divIcon({ className: '', html: `<div class="aegis-gauge" style="--gauge-color:${color}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/></svg></div>`, iconSize: [24, 24], iconAnchor: [12, 12] });
   return (
     <Marker position={g.coordinates} icon={icon} zIndexOffset={700} eventHandlers={{ click: () => onSelect?.(g.id) }} title={g.name}>
-      <Tooltip direction="top" offset={[0, -12]} className="aegis-tooltip">{g.name}: {h.levelM} m (warning {g.warningM} · danger {g.dangerM})</Tooltip>
+      <Tooltip direction="top" offset={[0, -12]} className="aegis-tooltip">{na ? `${g.river}: gauge source not configured — no level shown${h.reportedFlooding ? ' · verified flood report' : ''}` : `${g.name}: ${h.levelM} m (warning ${g.warningM} · danger ${g.dangerM})`}</Tooltip>
     </Marker>
   );
 }
 
 /** Indicative flood-risk zone around a gauge; radius grows with level relative to danger. */
 export function FloodZone({ g, h }: { g: RiverGauge; h: HydrologicalRisk }) {
+  // No gauge feed: only a verified flood report draws an (indicative, fixed-size) zone.
+  if (h.source === 'UNAVAILABLE') return h.reportedFlooding ? <Circle center={g.coordinates} radius={8000} pathOptions={{ color: C.warning, weight: 1, opacity: 0.5, fillOpacity: 0.1, dashArray: '3 5' }} /> : null;
   if (h.risk === 'stable' && h.levelM < g.warningM * 0.85) return null;
   const ratio = Math.min(1.6, h.levelM / g.dangerM);
   const color = h.risk === 'critical' ? C.critical : h.risk === 'warning' ? C.warning : C.info;
@@ -231,6 +235,7 @@ export function FloodZone({ g, h }: { g: RiverGauge; h: HydrologicalRisk }) {
 
 const WX_ICON: Record<WeatherObservation['condition'], string> = { clear: '☀', cloudy: '☁', rain: '☂', heavy_rain: '☔', snow: '❄', storm: '⚡', fog: '≋' };
 export function WeatherMarker({ c, w }: { c: Community; w: WeatherObservation }) {
+  if (w.source === 'UNAVAILABLE') return null; // no weather feed: nothing is drawn rather than invented values
   const color = w.disruption >= 0.6 ? 'var(--color-critical)' : w.disruption >= 0.3 ? 'var(--color-warning)' : 'var(--color-info)';
   const icon = L.divIcon({ className: '', html: `<div class="aegis-wx" style="--wx-color:${color}">${WX_ICON[w.condition]} ${Math.round(w.rainfallMm)}mm · ${w.tempC}°</div>`, iconSize: [0, 0], iconAnchor: [0, 0] });
   return <Marker position={c.coordinates} icon={icon} interactive={false} zIndexOffset={-100} />;
@@ -261,5 +266,68 @@ export function TelemetryMarker({ t, v, label, onSelect }: { t: FleetTelemetry; 
     <Marker position={t.position} icon={icon} zIndexOffset={idle ? 300 : 900} eventHandlers={{ click: () => onSelect?.(v.id) }} title={label}>
       <Tooltip direction="top" offset={[0, -10]} className="aegis-tooltip">{label}</Tooltip>
     </Marker>
+  );
+}
+
+/* ---------- Real-world layers (server-fetched, verified sources) ---------- */
+
+type OsmLike = { type: 'Feature'; id: string; geometry: { type: string; coordinates: unknown }; properties: Record<string, string | null> };
+const ROAD_WEIGHT: Record<string, number> = { motorway: 3.2, trunk: 3, primary: 2.4, secondary: 1.8, tertiary: 1.2 };
+
+/** OpenStreetMap major roads (bridges highlighted) for the operator's districts. Geometry only — no safety status. */
+export function OsmRoadsLayer({ features }: { features: OsmLike[] }) {
+  const data = useMemo(() => ({ type: 'FeatureCollection', features: features.filter((f) => f.properties.layer === 'roads') }), [features]);
+  return (
+    <GeoJSON
+      key={`osm-roads-${data.features.length}`}
+      data={data as GeoJSON.FeatureCollection}
+      style={(f) => {
+        const hw = String(f?.properties?.highway ?? '').replace('_link', '');
+        const bridge = f?.properties?.bridge === 'yes';
+        return { color: bridge ? C.info : C.fgSubtle, weight: (ROAD_WEIGHT[hw] ?? 1) + (bridge ? 1.5 : 0), opacity: bridge ? 0.95 : 0.55, className: 'aegis-osm-road' };
+      }}
+      onEachFeature={(f, layer) => {
+        const p = f.properties ?? {};
+        layer.bindTooltip(`${p.name ?? p.ref ?? 'Unnamed road'} · ${p.highway}${p.bridge === 'yes' ? ' · bridge (condition not verified)' : ''} · OSM ${f.id}`, { sticky: true });
+      }}
+    />
+  );
+}
+
+/** OSM settlements and health facilities (verified OSM locations). */
+export function OsmPoiLayer({ features, showPlaces }: { features: OsmLike[]; showPlaces: boolean }) {
+  const pts = features.filter((f) => f.geometry.type === 'Point' && (f.properties.layer === 'health' || (showPlaces && f.properties.layer === 'places' && f.properties.place !== 'village')));
+  return (
+    <>
+      {pts.map((f) => {
+        const [lng, lat] = f.geometry.coordinates as [number, number];
+        const health = f.properties.layer === 'health';
+        return (
+          <Circle key={`${f.properties.layer}-${f.id}`} center={[lat, lng]} radius={health ? 120 : 200}
+            pathOptions={{ color: health ? C.critical : C.fgMuted, weight: 1, fillColor: health ? C.critical : C.fgMuted, fillOpacity: health ? 0.55 : 0.25 }}>
+            <Tooltip className="aegis-tooltip">{f.properties.name ?? (health ? 'Health facility' : 'Place')} · {health ? (f.properties.amenity ?? f.properties.healthcare ?? 'health') : f.properties.place} · OSM {f.id}</Tooltip>
+          </Circle>
+        );
+      })}
+    </>
+  );
+}
+
+/** Field report position: device GPS (verified inside the district) vs locality-only (approximate). */
+export function FieldReportMarker({ position, quality, label }: { position: LatLng; quality: 'device_gps' | 'device_gps_outside' | 'locality'; label: string }) {
+  const color = quality === 'device_gps' ? C.success : quality === 'device_gps_outside' ? C.warning : C.fgSubtle;
+  return (
+    <Circle center={position} radius={quality === 'locality' ? 900 : 160} pathOptions={{ color, weight: quality === 'locality' ? 1 : 2, dashArray: quality === 'locality' ? '3 4' : undefined, fillColor: color, fillOpacity: quality === 'locality' ? 0.06 : 0.45 }}>
+      <Tooltip className="aegis-tooltip">{label}</Tooltip>
+    </Circle>
+  );
+}
+
+/** A real road route (OSRM over OSM). Alternatives are drawn thinner and dashed. */
+export function RoadRouteLine({ points, primary, label }: { points: LatLng[]; primary: boolean; label: string }) {
+  return (
+    <Polyline positions={points} pathOptions={{ color: primary ? C.brand : C.info, weight: primary ? 4 : 2.5, opacity: primary ? 0.9 : 0.7, dashArray: primary ? undefined : '6 6' }}>
+      <Tooltip sticky className="aegis-tooltip">{label}</Tooltip>
+    </Polyline>
   );
 }

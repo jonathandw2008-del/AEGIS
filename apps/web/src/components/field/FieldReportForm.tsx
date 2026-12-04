@@ -7,10 +7,11 @@ import { toast } from '@/store/useToastStore';
 import { REPORT_CATEGORY_LABELS } from '@/data/reports';
 import { RIVER_GAUGES } from '@/data/environment';
 import { roadNetwork } from '@/services/environmentService';
-import type { Evidence, FieldReport, Priority, ReportCategory, ReportPayload, ResourceKey, RoadStatus } from '@/types';
+import type { Evidence, FieldReport, ReportLocation, Priority, ReportCategory, ReportPayload, ResourceKey, RoadStatus } from '@/types';
 import { fmt } from '@/utils/format';
 import { SERVER_MODE } from '@/services/api';
 import { queueEvidence } from '@/services/evidenceUpload';
+import { inRegion } from '@aegis/core/services/locationService';
 
 const SOURCES = ['Field Officer', 'Community Health Worker', 'Village Council', 'SMS Hotline', 'Partner Relief Organisation', 'Drone survey'];
 const ORDER: ReportCategory[] = ['inventory_update', 'stock_damage', 'supply_receipt', 'population_change', 'resource_requirement', 'infrastructure', 'accessibility', 'weather_observation', 'flood', 'food_shortage', 'water_shortage', 'medical_emergency', 'delivery_failure'];
@@ -114,10 +115,24 @@ export function FieldReportForm({ onSubmitted, compact }: { onSubmitted?: (r: Fi
       setEvidence((ev) => [...ev, { id, kind: isImg ? 'photo' : 'document', label: f.name, thumbnail: thumb, sizeKb: Math.round(f.size / 1024) }]);
     }
   };
+  // Real device GPS only. If the device gives no fix, the report carries no position and is shown at its locality.
+  const [location, setLocation] = useState<ReportLocation | null>(null);
+  const [locating, setLocating] = useState(false);
   const addGeotag = () => {
-    if (evidence.some((e) => e.kind === 'gps')) return;
-    const [lat, lng] = community.coordinates;
-    setEvidence((ev) => [...ev, { id: `EV-${Date.now().toString(36)}-g`, kind: 'gps', label: `Post location ${lat.toFixed(3)}N ${lng.toFixed(3)}E (simulated)` }]);
+    if (location || locating) return;
+    if (!('geolocation' in navigator)) { toast.error('GPS unavailable', 'This device does not provide a location. The report will be placed at its locality.'); return; }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLocating(false);
+        const loc: ReportLocation = { lat: +pos.coords.latitude.toFixed(6), lng: +pos.coords.longitude.toFixed(6), accuracyM: Math.round(pos.coords.accuracy), capturedAt: new Date(pos.timestamp || Date.now()).toISOString(), source: 'device_gps' };
+        setLocation(loc);
+        const inside = inRegion(community.region, [loc.lat, loc.lng]);
+        if (!inside) toast.error('Outside the district', `The device position is outside ${community.region}. It will be attached but marked unverified.`);
+      },
+      (err) => { setLocating(false); toast.error('No GPS fix', err.code === err.PERMISSION_DENIED ? 'Location permission was denied. The report will be placed at its locality.' : 'The device could not determine a position. The report will be placed at its locality.'); },
+      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 60_000 },
+    );
   };
 
   const submit = () => {
@@ -138,11 +153,13 @@ export function FieldReportForm({ onSubmitted, compact }: { onSubmitted?: (r: Fi
     const r = submitReport({
       communityId: form.communityId, category: cat, resource: needsResource && form.resource ? form.resource : null, title: form.title.trim(), description: form.description.trim(),
       source: form.source === 'Field Officer' && session ? `Field Officer · ${session.name}` : form.source, priority: form.priority, confidence: form.confidence, evidence, payload,
+      ...(location ? { location } : {}),
     });
     if (!r) { setBusy(false); return; }
     toast.success(`Report ${r.id} ${online ? 'submitted' : 'saved offline'}`, online ? 'Added to the verification queue. It affects decisions only after verification.' : 'Queued with a timestamp; it will sync when connectivity returns.');
     setForm((f) => ({ ...blank(), communityId: f.communityId, category: f.category, source: f.source }));
     setEvidence([]);
+    setLocation(null);
     files_.current.clear();
     setTouched(false);
     setBusy(false);
@@ -214,8 +231,15 @@ export function FieldReportForm({ onSubmitted, compact }: { onSubmitted?: (r: Fi
         <div className="flex flex-wrap gap-2">
           <input ref={fileRef} type="file" accept="image/*,application/pdf" multiple className="hidden" onChange={addFiles} aria-label="Attach evidence files" />
           <Button type="button" size="sm" variant="secondary" onClick={() => fileRef.current?.click()}><Camera className="size-3.5" />Attach photo / file</Button>
-          <Button type="button" size="sm" variant="secondary" onClick={addGeotag} disabled={evidence.some((e) => e.kind === 'gps')}><MapPin className="size-3.5" />Add post geotag</Button>
+          <Button type="button" size="sm" variant="secondary" onClick={addGeotag} disabled={!!location} loading={locating} data-testid="fr-gps"><MapPin className="size-3.5" />Attach device GPS</Button>
         </div>
+        {location && (
+          <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-fg-muted" data-testid="fr-gps-fix">
+            <MapPin className="size-3.5 text-success" />Device GPS {location.lat.toFixed(5)}, {location.lng.toFixed(5)}{location.accuracyM !== undefined ? ` ±${location.accuracyM} m` : ''}
+            <Badge tone={inRegion(community.region, [location.lat, location.lng]) ? 'success' : 'warning'}>{inRegion(community.region, [location.lat, location.lng]) ? `inside ${community.region}` : 'outside district · unverified'}</Badge>
+            <button type="button" className="text-fg-subtle hover:text-critical" aria-label="Remove GPS position" onClick={() => setLocation(null)}><Trash2 className="size-3.5" /></button>
+          </p>
+        )}
         {evidence.length > 0 && (
           <ul className="mt-3 flex flex-wrap gap-2">
             {evidence.map((e) => (

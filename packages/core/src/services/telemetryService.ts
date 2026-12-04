@@ -1,10 +1,12 @@
 import type { Delivery, Depot, FleetTelemetry, RoadState, Vehicle, VehicleState, WeatherObservation, Community } from '../types/index';
 import { pointAlong, simulatedRoute, type LatLng } from '../utils/geo';
 import { deliveryEta, deliveryRoad, routeHours } from './routeService';
+import { GPS_STALE_MINUTES } from './locationService';
 
 /**
- * SIMULATED FLEET TELEMETRY. Positions are interpolated along the simulated route from delivery progress;
- * there is no live GPS feed. While offline, telemetry is frozen at the last synced ping and labelled CACHED.
+ * FLEET TELEMETRY. A vehicle with a registered tracker (POST /telemetry) is shown at its last real GPS fix, labelled
+ * LIVE while fresh and STALE after GPS_STALE_MINUTES. Every other vehicle's position is SIMULATED: interpolated along
+ * the schematic route from delivery progress. No GPS position is ever synthesised. Offline, values are CACHED.
  */
 
 export const LOW_FUEL_PCT = 20;
@@ -31,9 +33,11 @@ export interface TelemetryInputs {
   roadsByCommunity: Map<string, RoadState[]>;
   weather: Map<string, WeatherObservation>;
   offline: boolean;
+  /** false in server mode: positions without a tracker are ESTIMATED from database delivery progress (MODELLED). */
+  simulation?: boolean;
 }
 
-export function buildTelemetry(inp: TelemetryInputs): FleetTelemetry[] {
+export function buildTelemetry(inp: TelemetryInputs, now = Date.now()): FleetTelemetry[] {
   const cById = new Map(inp.communities.map((c) => [c.id, c]));
   const dById = new Map(inp.depots.map((d) => [d.id, d]));
   return inp.vehicles.map((v) => {
@@ -58,7 +62,16 @@ export function buildTelemetry(inp: TelemetryInputs): FleetTelemetry[] {
     }
     if (st.maintenance) status = 'maintenance';
     else if (!del && st.fuelPct < LOW_FUEL_PCT) status = 'low_fuel';
-    return { vehicleId: v.id, position, fuelPct: Math.round(st.fuelPct), speedKph, status, deliveryId: del?.id ?? null, etaHours, lastPingAt: st.lastPingAt, source: inp.offline ? 'CACHED' : 'SIMULATED' };
+    const gps = st.gps && Number.isFinite(st.gps.lat) && Number.isFinite(st.gps.lng) ? st.gps : null;
+    if (gps) {
+      const ageMin = Math.max(0, Math.round((now - new Date(gps.recordedAt).getTime()) / 60_000));
+      const fresh = ageMin <= GPS_STALE_MINUTES;
+      return {
+        vehicleId: v.id, position: [gps.lat, gps.lng], fuelPct: Math.round(st.fuelPct), speedKph: fresh ? Math.round(gps.speedKph ?? 0) : 0, status, deliveryId: del?.id ?? null, etaHours,
+        lastPingAt: gps.recordedAt, source: inp.offline ? 'CACHED' : fresh ? 'LIVE' : 'STALE', positionSource: 'gps', gpsAgeMin: ageMin,
+      };
+    }
+    return { vehicleId: v.id, position, fuelPct: Math.round(st.fuelPct), speedKph, status, deliveryId: del?.id ?? null, etaHours, lastPingAt: st.lastPingAt, source: inp.offline ? 'CACHED' : inp.simulation === false ? 'MODELLED' : 'SIMULATED', positionSource: 'simulated', gpsAgeMin: null };
   });
 }
 

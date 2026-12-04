@@ -79,6 +79,10 @@ export const COMMAND_SCHEMAS: Record<CommandName, z.ZodType> = {
     category: z.enum(['food_shortage', 'water_shortage', 'medical_emergency', 'infrastructure', 'delivery_failure', 'population_change', 'accessibility', 'inventory_update', 'resource_requirement', 'weather_observation', 'flood', 'stock_damage', 'supply_receipt']),
     title: text(200).min(1), description: text(4000), resource: resource.nullable(), source: text(200), confidence: z.number().min(0).max(100),
     priority, evidence: z.array(evidence).max(10), payload: payload.optional(), origin: z.enum(['online', 'offline']).optional(), applied: z.boolean().optional(),
+    location: z.object({
+      lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), accuracyM: z.number().min(0).max(100_000).optional(),
+      capturedAt: z.string().datetime({ offset: true }), source: z.literal('device_gps'),
+    }).strict().optional(),
   }).strict(),
   'community.update': z.object({ id, patch: z.object({ ageGroups: ageGroups.optional(), needGroups: needGroups.optional(), population: count.min(1).optional(), households: count.min(1).optional() }).strict() }).strict(),
   'inventory.set': z.object({ communityId: id, resource, qty }).strict(),

@@ -1,7 +1,8 @@
 /**
  * Data-feed adapters. Each returns readings tagged with their true source; nothing is labelled LIVE unless it
- * came from a real external feed. The default `simulated` adapters write nothing: the shared model already
- * runs its transparent rule-based simulation and labels it SIMULATED.
+ * came from a real external feed. The default `simulated` adapters write nothing. Server-side model runs then
+ * treat the source as UNAVAILABLE (nothing synthesised) unless AEGIS_SIMULATED_FEEDS=true; the browser demo mode
+ * fills it with its transparent rule-based simulation labelled SIMULATED.
  */
 import type { ObservedGauge, ObservedWeather, WeatherDay } from '@aegis/core/types/index';
 import type { Community } from '@aegis/core/types/index';

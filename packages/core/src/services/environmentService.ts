@@ -6,7 +6,10 @@ import { COMMUNITY_REGIONS } from '../data/communities';
 import { GAUGE_CATCHMENT, RIVER_GAUGES, WEATHER_DAYS, createRoadNetwork, createWeatherSeries } from '../data/environment';
 
 /**
- * RULE-BASED ENVIRONMENT MODEL (simulated inputs, transparent rules).
+ * RULE-BASED ENVIRONMENT MODEL (transparent rules).
+ *   Demo mode (simulation !== false): missing feeds are filled with the simulated weather series and modelled gauges.
+ *   Server mode (simulation === false): nothing is synthesised. A source with no feed is UNAVAILABLE and the rules that
+ *   depend on it are skipped; derived road states are MODELLED from real inputs (feeds, field reports, operator overrides).
  *   River level   = base level + sensitivity × 3-day catchment rainfall (+ verified field-reported rise)
  *   Road status   = manual override → verified field report → river gauge → weather → baseline
  *   Disruption    = rainfall, wind, visibility and snow mapped to a 0–1 index
@@ -24,7 +27,12 @@ export interface EnvironmentInputs {
   /** External feed data (server ingestion). Absent → rule-based simulation only. */
   observedWeather?: Record<string, ObservedWeather>;
   observedGauges?: Record<string, ObservedGauge>;
+  /** false = server mode: never fill a missing source with simulated values. Defaults to true (browser demo). */
+  simulation?: boolean;
 }
+
+/** Placeholder day used only when a source is UNAVAILABLE: neutral values that trigger no rule. Never displayed as data. */
+const blankDay = (day: number): WeatherDay => ({ day, rainfallMm: 0, tempMaxC: 0, tempMinC: 0, windKph: 0, visibilityKm: 10, condition: 'cloudy' });
 
 /** Feed readings older than this are labelled STALE (still used, but flagged). */
 export const FEED_TTL_HOURS = 6;
@@ -80,11 +88,13 @@ function observedWeather(reports: FieldReport[], communityId: string) {
 export function buildWeather(c: Community, inputs: EnvironmentInputs): WeatherObservation {
   const feed = inputs.observedWeather?.[c.id];
   const useFeed = !!feed?.days.length;
-  const today = useFeed ? { ...feed!.days[0], day: 0 } : weatherAt(c, inputs.simulatedDays, 0);
-  const forecast = Array.from({ length: 14 }, (_, i) => (useFeed && feed!.days[i + 1] ? { ...feed!.days[i + 1], day: i + 1 } : weatherAt(c, inputs.simulatedDays, i + 1)));
+  const sim = inputs.simulation !== false;
+  const fill = (offset: number) => (sim ? weatherAt(c, inputs.simulatedDays, offset) : blankDay(offset));
+  const today = useFeed ? { ...feed!.days[0], day: 0 } : fill(0);
+  const forecast = Array.from({ length: 14 }, (_, i) => (useFeed && feed!.days[i + 1] ? { ...feed!.days[i + 1], day: i + 1 } : fill(i + 1)));
   const obs = observedWeather(inputs.reports, c.id);
   let cur: WeatherDay = today;
-  let source: DataSource = useFeed ? feedSource(feed!.source, feed!.fetchedAt, inputs.offline) : inputs.offline ? 'CACHED' : 'SIMULATED';
+  let source: DataSource = useFeed ? feedSource(feed!.source, feed!.fetchedAt, inputs.offline) : !sim ? 'UNAVAILABLE' : inputs.offline ? 'CACHED' : 'SIMULATED';
   let observedAt = useFeed ? feed!.fetchedAt : inputs.offline && inputs.lastSyncAt ? inputs.lastSyncAt : new Date().toISOString();
   if (obs?.payload?.weather) {
     const w = obs.payload.weather;
@@ -95,6 +105,12 @@ export function buildWeather(c: Community, inputs: EnvironmentInputs): WeatherOb
     };
     source = 'MANUAL';
     observedAt = obs.submittedAt;
+  }
+  if (source === 'UNAVAILABLE') {
+    return {
+      communityId: c.id, observedAt, rainfallMm: 0, tempC: 0, windKph: 0, visibilityKm: 10, condition: 'cloudy', source, forecast,
+      disruption: 0, disruptionReasons: ['Weather source unavailable — no weather rule applied'],
+    };
   }
   const d = disruptionOf(cur);
   const next3 = [cur, ...forecast.slice(0, 3)].map(disruptionOf);
@@ -121,6 +137,7 @@ export function gaugeRisk(level: number, peak: number, g: RiverGauge): RiskLevel
 
 export function buildHydro(inputs: EnvironmentInputs, roads: RoadSegment[]): HydrologicalRisk[] {
   const byId = new Map(inputs.communities.map((c) => [c.id, c]));
+  if (inputs.simulation === false) return RIVER_GAUGES.map((g) => measuredHydro(g, inputs, roads));
   return RIVER_GAUGES.map((g) => {
     // A zone-scoped world may not contain the catchment community; its id and region are all the gauge model needs.
     const cid = GAUGE_CATCHMENT[g.id];
@@ -147,6 +164,29 @@ export function buildHydro(inputs: EnvironmentInputs, roads: RoadSegment[]): Hyd
   });
 }
 
+/**
+ * Server mode: only a real gauge reading gives a level. No rainfall-driven curve is synthesised (gauge thresholds and
+ * sensitivities are illustrative), so without a feed the level is UNAVAILABLE and only verified field reports count.
+ */
+function measuredHydro(g: RiverGauge, inputs: EnvironmentInputs, roads: RoadSegment[]): HydrologicalRisk {
+  const flood = inputs.reports.filter((r) => r.status === 'verified' && r.payload?.gaugeId === g.id);
+  const feed = inputs.observedGauges?.[g.id];
+  const affectedRoadIds = roads.filter((r) => r.gaugeId === g.id).map((r) => r.id);
+  if (!feed) {
+    const risk: RiskLevel = flood.length ? 'warning' : 'stable';
+    return {
+      gaugeId: g.id, levelM: 0, history: [], forecast: [], peakM: 0, peakDay: 0, risk, reportedFlooding: flood.length > 0,
+      affectedCommunityIds: flood.length ? g.communityIds : [], affectedRoadIds, source: 'UNAVAILABLE',
+    };
+  }
+  const now = feed.levelM;
+  const risk = flood.length && gaugeRisk(now, now, g) === 'stable' ? 'warning' : gaugeRisk(now, now, g);
+  return {
+    gaugeId: g.id, levelM: now, history: [{ day: 0, levelM: now }], forecast: [], peakM: now, peakDay: 0, risk, reportedFlooding: flood.length > 0,
+    affectedCommunityIds: risk === 'stable' ? [] : g.communityIds, affectedRoadIds, source: feedSource(feed.source, feed.fetchedAt, inputs.offline),
+  };
+}
+
 function airStatus(w: WeatherDay): { status: RoadStatus; reason?: string } {
   if (w.windKph > 45 || w.visibilityKm < 1) return { status: 'closed', reason: `Flight ceiling: ${w.windKph} km/h wind, ${w.visibilityKm} km visibility` };
   if (w.windKph > 32 || w.visibilityKm < 3 || w.condition === 'storm') return { status: 'restricted', reason: `Marginal flying weather (${w.windKph} km/h wind)` };
@@ -168,14 +208,17 @@ export function buildRoads(segments: RoadSegment[], hydro: HydrologicalRisk[], w
     let status: RoadStatus = seg.baseStatus;
     if (seg.baseStatus !== 'open') reasons.push(seg.notes);
     let forecastStatus: RoadStatus = seg.baseStatus;
-    let source: DataSource = inputs.offline ? 'CACHED' : 'SIMULATED';
+    let source: DataSource = inputs.offline ? 'CACHED' : inputs.simulation === false ? 'MODELLED' : 'SIMULATED';
     let bridgeStatus: RoadState['bridgeStatus'] = seg.bridge?.condition ?? null;
 
     // Hydrology
     if (seg.gaugeId) {
       const h = hById.get(seg.gaugeId);
       const g = gById.get(seg.gaugeId);
-      if (h && g) {
+      if (h && g && h.source === 'UNAVAILABLE') {
+        // No gauge feed: a verified flood report is the only evidence; the crossing is flagged, never invented as closed.
+        if (h.reportedFlooding) { status = worst(status, 'restricted'); forecastStatus = worst(forecastStatus, 'restricted'); reasons.push(`Verified flood report on the ${g.river} — river level unknown (no gauge feed)`); }
+      } else if (h && g) {
       if (h.levelM >= g.dangerM) { status = worst(status, 'closed'); reasons.push(`${g.river} at ${h.levelM} m (danger ${g.dangerM} m) — crossing flooded`); if (seg.bridge) bridgeStatus = 'closed'; }
       else if (h.levelM >= g.warningM) { status = worst(status, 'restricted'); reasons.push(`${g.river} at ${h.levelM} m (warning ${g.warningM} m)`); }
       const peak3 = Math.max(h.levelM, ...h.forecast.slice(0, 3).map((x) => x.levelM));
@@ -183,11 +226,13 @@ export function buildRoads(segments: RoadSegment[], hydro: HydrologicalRisk[], w
       if (peak3 >= g.dangerM && h.levelM < g.dangerM) reasons.push(`Forecast to exceed danger level within 3 days`);
       }
     }
-    // Weather
-    const ws = seg.mode === 'air' ? airStatus(today) : groundWeatherStatus(today);
-    if (ws.reason && STATUS_RANK[ws.status] > 0) { status = worst(status, ws.status); reasons.push(ws.reason); }
-    const fc = [today, ...w.forecast.slice(0, 3)].map((d) => (seg.mode === 'air' ? airStatus(d) : groundWeatherStatus(d)).status);
-    forecastStatus = fc.reduce(worst, worst(forecastStatus, status));
+    // Weather (skipped when no weather source is available)
+    if (w.source !== 'UNAVAILABLE') {
+      const ws = seg.mode === 'air' ? airStatus(today) : groundWeatherStatus(today);
+      if (ws.reason && STATUS_RANK[ws.status] > 0) { status = worst(status, ws.status); reasons.push(ws.reason); }
+      const fc = [today, ...w.forecast.slice(0, 3)].map((d) => (seg.mode === 'air' ? airStatus(d) : groundWeatherStatus(d)).status);
+      forecastStatus = fc.reduce(worst, worst(forecastStatus, status));
+    } else forecastStatus = worst(forecastStatus, status);
 
     // Verified field reports are authoritative over modelled conditions
     const report = inputs.reports
@@ -237,6 +282,6 @@ export function buildEnvironment(inputs: EnvironmentInputs): Environment {
   return {
     weather, hydro, hydroById: new Map(hydro.map((h) => [h.gaugeId, h])), roads, roadsById: new Map(roads.map((r) => [r.id, r])), roadsByCommunity,
     infrastructure: buildInfrastructure(inputs.reports), gauges: RIVER_GAUGES,
-    source: inputs.offline ? 'CACHED' : Object.keys(inputs.observedWeather ?? {}).length ? [...weather.values()].some((w) => w.source === 'LIVE') ? 'LIVE' : 'STALE' : 'SIMULATED',
+    source: inputs.offline ? 'CACHED' : Object.keys(inputs.observedWeather ?? {}).length ? [...weather.values()].some((w) => w.source === 'LIVE') ? 'LIVE' : 'STALE' : inputs.simulation === false ? 'UNAVAILABLE' : 'SIMULATED',
   };
 }

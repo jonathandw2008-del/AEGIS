@@ -30,7 +30,7 @@ export const dbContextFor = (a: Actor): DbContext => ({ role: a.roleId, operator
 
 /** The model as the server sees it right now (used to stamp approvals with authoritative risk). */
 export function serverModel(world: World) {
-  return runCore({ ...world, offline: false, lastSyncAt: new Date().toISOString() });
+  return runCore({ ...world, offline: false, lastSyncAt: new Date().toISOString(), simulation: process.env.AEGIS_SIMULATED_FEEDS === 'true' });
 }
 
 /** Replace client-supplied scores with the server's own model output. */

@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Globe2, Layers, MapPin } from 'lucide-react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Card, FilterSelect, SearchInput, SidePanel, RiskBadge, DataTable, Toggle, Badge, type Column } from '@/components/common';
-import { BaseMap, CommunityMarker, DepotMarker, DeliveryRoute, VehicleMarker, MapLegend, RegionBoundaries, RoadLayer, BridgeMarker, GaugeMarker, FloodZone, WeatherMarker, PopulationBubble, CommsRing, TelemetryMarker } from '@/components/maps/mapKit';
+import { BaseMap, CommunityMarker, DepotMarker, DeliveryRoute, VehicleMarker, MapLegend, RegionBoundaries, RoadLayer, BridgeMarker, GaugeMarker, FloodZone, WeatherMarker, PopulationBubble, CommsRing, TelemetryMarker, OsmRoadsLayer, OsmPoiLayer, FieldReportMarker } from '@/components/maps/mapKit';
 import { routePolyline } from '@/services/telemetryService';
 import { deliveryRoad } from '@/services/routeService';
 import { Popover } from '@/components/layout/Popover';
@@ -15,7 +15,13 @@ import { useAppStore } from '@/store/useAppStore';
 import { DEPOTS, VEHICLES } from '@/data/depots';
 import type { CommunityAssessment, DeliveryStatus, ResourceKey, RiskLevel } from '@/types';
 import { C } from '@/utils/tokens';
-import { fmt, fmtDays, fmtHours } from '@/utils/format';
+import { fmt, fmtDays, fmtHours, timeAgo } from '@/utils/format';
+import { useOsmFeatures } from '@/services/externalData';
+import { SERVER_MODE } from '@/services/api';
+import { locationQuality } from '@aegis/core/services/locationService';
+import { MODEL_SOURCE } from '@/services/provenance';
+
+const QUALITY_LABEL = { device_gps: 'device GPS, inside district (verified location)', device_gps_outside: 'device GPS outside the district (unverified)', locality: 'no GPS fix — shown at the locality (approximate)' } as const;
 
 
 export default function MapPage() {
@@ -31,7 +37,9 @@ export default function MapPage() {
   const [risk, setRisk] = useState<RiskLevel | 'all'>('all');
   const [resource, setResource] = useState<ResourceKey | 'all'>('all');
   const [dStatus, setDStatus] = useState<DeliveryStatus | 'active' | 'all' | 'none'>('active');
-  const [layers, setLayers] = useState({ roads: true, floods: true, fleet: true, comms: true, weather: false, population: false, regions: true });
+  const [layers, setLayers] = useState({ roads: true, floods: true, fleet: true, comms: true, weather: false, population: false, regions: true, osm: SERVER_MODE, health: SERVER_MODE, reports: true });
+  const osm = useOsmFeatures(SERVER_MODE && (layers.osm || layers.health));
+  const reports = useAppStore((s) => s.reports);
   const [layersOpen, setLayersOpen] = useState(false);
   const toggle = (k: keyof typeof layers) => (v: boolean) => setLayers((l) => ({ ...l, [k]: v }));
   const maxPop = Math.max(...assessments.map((a) => a.community.population));
@@ -82,7 +90,7 @@ export default function MapPage() {
 
   return (
     <>
-      <PageHeader eyebrow={role.id === 'coordinator' ? `Zone map · ${scope.zones.join(' & ')}` : role.readOnly ? 'GIS population & risk view · read-only' : 'Geographic Intelligence'} title={role.id === 'coordinator' ? 'Zone map' : role.readOnly ? 'GIS risk view' : 'Operations map'} description="Simulated remote posts, depots, roads, river gauges, weather and fleet on OpenStreetMap. Marker colour reflects operational risk; toggle intelligence layers to compare." />
+      <PageHeader eyebrow={role.id === 'coordinator' ? `Zone map · ${scope.zones.join(' & ')}` : role.readOnly ? 'GIS population & risk view · read-only' : 'Geographic Intelligence'} title={role.id === 'coordinator' ? 'Zone map' : role.readOnly ? 'GIS risk view' : 'Operations map'} description="Real OpenStreetMap localities and district HQ depots with simulated populations, risk, schematic access routes, model river gauges and fleet. In server mode, real OSM roads, bridges and health facilities can be overlaid. Marker colour reflects modelled risk." />
 
       <Card className="mb-4 flex flex-wrap items-center gap-2 p-3">
         <SearchInput value={q} onChange={setQ} placeholder="Search locations…" className="w-full sm:w-60" />
@@ -105,6 +113,14 @@ export default function MapPage() {
                 <Toggle checked={layers.population} onChange={toggle('population')} label="Population distribution" />
                 <Toggle checked={layers.comms} onChange={toggle('comms')} label="Offline / intermittent posts" />
                 <Toggle checked={layers.regions} onChange={toggle('regions')} label="District boundaries (OSM)" />
+                <Toggle checked={layers.reports} onChange={toggle('reports')} label="Field reports (GPS vs locality)" />
+                {SERVER_MODE ? (
+                  <>
+                    <Toggle checked={layers.osm} onChange={toggle('osm')} label="OSM roads & bridges (real geometry)" />
+                    <Toggle checked={layers.health} onChange={toggle('health')} label="OSM towns & health facilities" />
+                    <p className="text-[10px] leading-snug text-fg-subtle">{osm.error ? `OSM layer unavailable: ${osm.error}` : osm.data ? `${osm.data.features.length} OSM features${osm.data.fetchedAt ? ` · cached ${timeAgo(osm.data.fetchedAt)}` : ' · not downloaded yet'}` : 'Loading OSM layer…'}</p>
+                  </>
+                ) : <p className="text-[10px] leading-snug text-fg-subtle">OSM road and facility layers need the AEGIS server (browser demo mode has no backend).</p>}
               </div>
             </Popover>
           </div>
@@ -117,6 +133,8 @@ export default function MapPage() {
             <div className="relative h-[min(68vh,620px)] min-h-[380px]">
               <BaseMap fit={visible.length ? visible.map((a) => a.community.coordinates) : undefined} flyTo={sel?.community.coordinates ?? null} className="h-full">
                 {layers.regions && <RegionBoundaries regions={scope.global ? undefined : scope.zones} color={C.info} />}
+                {layers.osm && osm.data && <OsmRoadsLayer features={osm.data.features} />}
+                {layers.health && osm.data && <OsmPoiLayer features={osm.data.features} showPlaces />}
                 {layers.population && visible.map((a) => <PopulationBubble key={`pop-${a.community.id}`} c={a.community} max={maxPop} />)}
                 {layers.floods && env.gauges.filter((g) => g.communityIds.some((id) => visibleIds.has(id))).map((g) => <FloodZone key={`fz-${g.id}`} g={g} h={env.hydroById.get(g.id)!} />)}
                 {layers.roads && env.roads.filter((r) => visibleIds.has(r.communityId)).map((r) => {
@@ -146,22 +164,31 @@ export default function MapPage() {
                 {layers.comms && visible.map((a) => <CommsRing key={`cm-${a.community.id}`} c={a.community} />)}
                 {layers.fleet && telemetry.map((t) => {
                   const v = VEHICLES.find((x) => x.id === t.vehicleId)!;
-                  return <TelemetryMarker key={t.vehicleId} t={t} v={v} label={`${v.callsign} · ${v.type} · ${t.status.replace('_', ' ')} · fuel ${t.fuelPct}%${t.etaHours !== null ? ` · ETA ${t.etaHours} h` : t.deliveryId ? ' · route blocked' : ''}`} />;
+                  return <TelemetryMarker key={t.vehicleId} t={t} v={v} label={`${v.callsign} · ${v.type} · ${t.status.replace('_', ' ')} · fuel ${t.fuelPct}%${t.etaHours !== null ? ` · ETA ${t.etaHours} h` : t.deliveryId ? ' · route blocked' : ''} · ${t.positionSource === 'gps' ? `GPS ${t.source === 'LIVE' ? 'live' : 'STALE'} (${timeAgo(t.lastPingAt)})` : 'simulated position (no tracker)'}`} />;
+                })}
+                {layers.reports && reports.filter((r) => r.status !== 'rejected' && visibleIds.has(r.communityId)).map((r) => {
+                  const c = byId.get(r.communityId)!.community;
+                  const qual = locationQuality(c.region, r.location);
+                  const pos: [number, number] = r.location ? [r.location.lat, r.location.lng] : c.coordinates;
+                  return <FieldReportMarker key={`fr-${r.id}`} position={pos} quality={qual} label={`${r.id} · ${r.title} · ${r.status.replace('_', ' ')} · ${QUALITY_LABEL[qual]}${r.location?.accuracyM ? ` ±${Math.round(r.location.accuracyM)} m` : ''}`} />;
                 })}
                 {DEPOTS.map((d) => <DepotMarker key={d.id} d={d} />)}
                 {visible.map((a) => <CommunityMarker key={a.community.id} c={a.community} risk={riskOf(a)} selected={selected === a.community.id} onSelect={setSelected} showLabel={prefs.showMapLabels} />)}
               </BaseMap>
               <MapLegend />
               <div className="pointer-events-none absolute right-3 top-3 z-[500] hidden items-center gap-1.5 rounded-sm border border-line bg-canvas/80 px-2 py-1 text-[10px] font-semibold text-fg-muted backdrop-blur sm:flex">
-                <Layers className="size-3" />{resource === 'all' ? 'Overall risk' : `${cat(resource).name} risk`}<SourceTag source={offline ? 'CACHED' : 'SIMULATED'} className="ml-1" />
+                <Layers className="size-3" />{resource === 'all' ? 'Overall risk' : `${cat(resource).name} risk`}<SourceTag source={offline ? 'CACHED' : MODEL_SOURCE} className="ml-1" />
               </div>
-              {(layers.roads || layers.floods || layers.fleet || layers.comms) && (
+              {(layers.roads || layers.floods || layers.fleet || layers.comms || layers.reports || layers.osm) && (
                 <div className="pointer-events-none absolute bottom-3 right-3 z-[500] hidden max-w-[260px] rounded-md border border-line bg-canvas/85 px-3 py-2 text-[10px] font-semibold text-fg-muted backdrop-blur md:block">
                   <ul className="grid grid-cols-2 gap-x-3 gap-y-1">
                     {layers.roads && <><li className="flex items-center gap-1.5"><span className="h-0.5 w-4 rounded bg-success" />Open road</li><li className="flex items-center gap-1.5"><span className="h-0.5 w-4 rounded bg-warning" />Restricted</li><li className="flex items-center gap-1.5"><span className="h-0.5 w-4 rounded bg-critical" />Closed</li><li className="flex items-center gap-1.5"><span className="w-4 border-t border-dotted border-fg-muted" />Air corridor</li></>}
                     {layers.floods && <li className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm border border-info" />River gauge</li>}
                     {layers.fleet && <li className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-brand" />Vehicle</li>}
                     {layers.comms && <li className="flex items-center gap-1.5"><span className="size-2.5 rounded-full border border-dashed border-critical" />Comms down</li>}
+                    {layers.osm && osm.data && <><li className="flex items-center gap-1.5"><span className="h-0.5 w-4 rounded bg-fg-subtle" />OSM road</li><li className="flex items-center gap-1.5"><span className="h-1 w-4 rounded bg-info" />OSM bridge</li></>}
+                    {layers.health && osm.data && <li className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-critical/60" />Health facility</li>}
+                    {layers.reports && <><li className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-success/60" />Report · GPS</li><li className="flex items-center gap-1.5"><span className="size-2.5 rounded-full border border-dashed border-fg-subtle" />Report · locality</li></>}
                   </ul>
                 </div>
               )}
@@ -177,7 +204,7 @@ export default function MapPage() {
           </Card>
         </div>
 
-        <SidePanel open={!!sel} onClose={() => setSelected(null)} title={sel?.community.name ?? ''} subtitle={<span className="flex items-center gap-1"><MapPin className="size-3" />{sel?.community.region} · simulated location</span>} actions={sel && <CommunityDetailActions id={sel.community.id} />}>
+        <SidePanel open={!!sel} onClose={() => setSelected(null)} title={sel?.community.name ?? ''} subtitle={<span className="flex items-center gap-1"><MapPin className="size-3" />{sel?.community.region} · OSM-verified locality (population simulated)</span>} actions={sel && <CommunityDetailActions id={sel.community.id} />}>
           {sel && <CommunityDetail a={sel} />}
         </SidePanel>
       </div>

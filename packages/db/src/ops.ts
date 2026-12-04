@@ -4,6 +4,9 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { runModel, runCore } from '@aegis/core/services/modelService';
+
+/** Server model runs never synthesise missing feeds unless explicitly enabled for a demo (AEGIS_SIMULATED_FEEDS=true). */
+const simulation = process.env.AEGIS_SIMULATED_FEEDS === 'true';
 import { applyCommand, tickDeliveriesWorld } from '@aegis/core/engine/engine';
 import type { World } from '@aegis/core/engine/world';
 import type { EmergencyAlert } from '@aegis/core/types/index';
@@ -37,7 +40,7 @@ export async function recomputeModel(sql: Sql, trigger: string, force = false): 
     if (!force && last?.inputs_hash === hash) return { skipped: true, newAlerts: [], clearedAlerts: 0 };
 
     const started = new Date().toISOString();
-    const m = runModel({ ...world, offline: false, lastSyncAt: started });
+    const m = runModel({ ...world, offline: false, lastSyncAt: started, simulation });
     const regionOf = new Map(world.communities.map((c) => [c.id, c.region]));
     const unmet14 = m.forecasts.reduce((s, f) => s + Math.max(0, f.dailyDemand * 14 - f.stock - (f.incomingArrivalDays <= 14 ? f.incoming : 0)), 0);
     const summary = {
@@ -90,7 +93,7 @@ export async function recomputeModel(sql: Sql, trigger: string, force = false): 
 
 /** Deliveries currently routed over a road the model says is closed. */
 export function blockedDeliveries(world: World) {
-  const env = runCore({ ...world, offline: false, lastSyncAt: new Date().toISOString() }).env;
+  const env = runCore({ ...world, offline: false, lastSyncAt: new Date().toISOString(), simulation }).env;
   return world.deliveries.filter((d) => d.status === 'in_transit' && d.routeId && env.roadsById.get(d.routeId)?.status === 'closed').map((d) => d.id);
 }
 
@@ -136,7 +139,7 @@ export async function snapshotAnalytics(sql: Sql, day = new Date().toISOString()
   return sql.begin(async (tx) => {
     await setContext(tx, SYSTEM);
     const world = await loadWorld(tx);
-    const m = runModel({ ...world, offline: false, lastSyncAt: new Date().toISOString() });
+    const m = runModel({ ...world, offline: false, lastSyncAt: new Date().toISOString(), simulation });
     const regions = [...new Set(world.communities.map((c) => c.region))];
     for (const region of regions) {
       const as = m.assessments.filter((a) => a.community.region === region);

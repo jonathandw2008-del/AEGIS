@@ -17,6 +17,11 @@ export interface Config {
    */
   accountSwitch: { enabled: boolean; clientId: string };
   s3: { endpoint: string | undefined; region: string; bucket: string; accessKeyId: string; secretAccessKey: string; publicEndpoint?: string } | null;
+  /**
+   * Road routing through an OSRM server (OSRM_URL). Demo mode defaults to the public OSRM demo server, which has a
+   * strict usage policy and no SLA; production must set its own OSRM_URL (or routing stays off). OSRM_URL=disabled turns it off.
+   */
+  routing: { osrmUrl: string | null; isPublicDemo: boolean };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -31,7 +36,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     mode,
     port: Number(env.PORT ?? 4000),
     host: env.HOST ?? '0.0.0.0',
-    corsOrigins: (env.CORS_ORIGINS ?? 'http://localhost:5173').split(',').map((s) => s.trim()).filter(Boolean),
+    corsOrigins: (env.CORS_ORIGINS ?? 'http://localhost:5173,http://localhost:5174,http://localhost:4317').split(',').map((s) => s.trim()).filter(Boolean),
     databaseUrl: env.DATABASE_URL,
     redisUrl: env.REDIS_URL || null,
     oidc: issuer ? { issuer, audience: env.OIDC_AUDIENCE ?? 'aegis-api' } : null,
@@ -43,6 +48,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       enabled: !!issuer && (env.AEGIS_ACCOUNT_SWITCH === 'true' || (mode === 'demo' && env.AEGIS_ACCOUNT_SWITCH !== 'false')),
       clientId: env.OIDC_SWITCH_CLIENT_ID ?? 'aegis-cli',
     },
+    routing: (() => {
+      const url = env.OSRM_URL === 'disabled' ? null : env.OSRM_URL || (mode === 'demo' ? 'https://router.project-osrm.org' : null);
+      return { osrmUrl: url ? url.replace(/\/$/, '') : null, isPublicDemo: !!url && /router\.project-osrm\.org/.test(url) };
+    })(),
     s3: env.S3_BUCKET && env.S3_ACCESS_KEY && env.S3_SECRET_KEY
       ? { endpoint: env.S3_ENDPOINT, region: env.S3_REGION ?? 'us-east-1', bucket: env.S3_BUCKET, accessKeyId: env.S3_ACCESS_KEY, secretAccessKey: env.S3_SECRET_KEY, publicEndpoint: env.S3_PUBLIC_ENDPOINT }
       : null,

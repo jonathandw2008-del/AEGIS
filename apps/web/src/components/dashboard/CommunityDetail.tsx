@@ -13,6 +13,7 @@ import { fmt, fmtCoord, fmtDate, fmtDays, fmtHours } from '@/utils/format';
 import { cn } from '@/utils/cn';
 import { DemographicBar } from './DemographicBar';
 import { EditInventoryButton, InventoryHistoryList } from '@/components/inventory/InventoryEditor';
+import { DEMO_MODE } from '@/services/provenance';
 
 const accessTone = { good: 'success', moderate: 'info', poor: 'warning', severe: 'critical' } as const;
 
@@ -63,7 +64,7 @@ export function CommunityDetail({ a }: { a: CommunityAssessment }) {
       </section>
 
       <section className="rounded-md border border-line bg-surface p-3">
-        <h4 className="eyebrow mb-2">Accessibility & travel <span className="normal-case tracking-normal text-fg-subtle">(simulated)</span></h4>
+        <h4 className="eyebrow mb-2">Accessibility & travel <span className="normal-case tracking-normal text-fg-subtle">({DEMO_MODE ? 'simulated' : 'modelled'})</span></h4>
         <div className="grid grid-cols-2 gap-y-2 text-[12px]">
           <span className="flex items-center gap-1.5 text-fg-subtle"><MapPin className="size-3" />Serving depot</span><span className="text-right text-fg-muted">{depot?.name}</span>
           <span className="flex items-center gap-1.5 text-fg-subtle"><RouteIcon className="size-3" />Road distance</span><span className="mono text-right text-fg-muted">{c.distanceKm} km</span>
@@ -79,13 +80,14 @@ export function CommunityDetail({ a }: { a: CommunityAssessment }) {
 
       {w && (
         <section className="rounded-md border border-line bg-surface p-3">
-          <div className="mb-2 flex items-center justify-between"><h4 className="eyebrow">Weather & environment</h4><SourceTag source={w.source === 'MANUAL' ? 'MANUAL' : offline ? 'CACHED' : 'SIMULATED'} /></div>
+          <div className="mb-2 flex items-center justify-between"><h4 className="eyebrow">Weather & environment</h4><SourceTag source={offline ? 'CACHED' : w.source} /></div>
+          {w.source === 'UNAVAILABLE' ? <p className="text-[11px] text-fg-muted" data-testid="weather-unavailable">Data unavailable — no weather feed has succeeded for this locality.</p> :
           <div className="grid grid-cols-4 gap-2 text-center text-[11px]">
             <div><p className="mono font-bold text-fg">{w.rainfallMm}</p><p className="text-fg-subtle">mm</p></div>
             <div><p className="mono font-bold text-fg">{w.tempC}°</p><p className="text-fg-subtle">temp</p></div>
             <div><p className="mono font-bold text-fg">{w.windKph}</p><p className="text-fg-subtle">km/h</p></div>
             <div><p className={cn('mono font-bold', w.disruption >= 0.6 ? 'text-critical' : w.disruption >= 0.3 ? 'text-warning' : 'text-fg')}>{Math.round(w.disruption * 100)}%</p><p className="text-fg-subtle">disruption</p></div>
-          </div>
+          </div>}
           {a.environment.reasons.length > 0 && <ul className="mt-2 space-y-0.5 text-[11px] text-fg-muted">{a.environment.reasons.slice(0, 3).map((r) => <li key={r}>• {r}</li>)}</ul>}
           {a.demandModifiers.length > 0 && <p className="mt-1 text-[11px] text-warning">{a.demandModifiers.map((m) => `${cat(m.resource).shortName} demand ×${m.factor}`).join(' · ')}</p>}
         </section>

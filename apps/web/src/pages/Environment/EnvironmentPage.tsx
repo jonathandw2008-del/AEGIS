@@ -10,10 +10,15 @@ import { useAppStore } from '@/store/useAppStore';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from '@/store/useToastStore';
 import { disruptionOf } from '@/services/environmentService';
+import { AuthoritativeWarningsCard, DataSourcesCard } from '@/components/dashboard/DataSources';
+import { REGION_NAMES } from '@aegis/core/data/regions';
 import type { RoadState, RoadStatus, WeatherObservation } from '@/types';
 import { C } from '@/utils/tokens';
 import { cn } from '@/utils/cn';
 import { fmtDateTime, fmtHours, timeAgo } from '@/utils/format';
+import { DEMO_MODE, MODEL_SOURCE } from '@/services/provenance';
+
+const NA = 'Data unavailable';
 
 type Tab = 'weather' | 'hydro' | 'infrastructure';
 const COND: Record<WeatherObservation['condition'], string> = { clear: 'Clear', cloudy: 'Cloudy', rain: 'Rain', heavy_rain: 'Heavy rain', snow: 'Snow', storm: 'Storm', fog: 'Fog' };
@@ -35,19 +40,24 @@ export default function EnvironmentPage() {
   const infra = env.infrastructure.filter((r) => scope.inScope(r.communityId));
   const verifiedInfra = infra.filter((r) => r.status === 'verified').length;
   // Honest labelling: weather is LIVE only when a real feed (Open-Meteo) supplied it; rivers and roads remain simulated.
-  const weatherSource = weather.some((x) => x.w.source === 'LIVE') ? 'LIVE' : weather.some((x) => x.w.source === 'STALE') ? 'STALE' : null;
+  const weatherSource: 'LIVE' | 'STALE' | null = weather.some((x) => x.w.source === 'LIVE') ? 'LIVE' : weather.some((x) => x.w.source === 'STALE') ? 'STALE' : null;
+  const gaugesUnavailable = hydro.length > 0 && hydro.every((h) => h.source === 'UNAVAILABLE');
+  const riverTag = DEMO_MODE ? 'SIMULATED' : gaugesUnavailable ? 'UNAVAILABLE' : MODEL_SOURCE;
 
   return (
     <>
       <PageHeader
         eyebrow={role.id === 'coordinator' ? `Roads, floods & weather · ${scope.zones.join(' & ')}` : role.readOnly ? 'Weather & hydrological risk · read-only' : 'Environmental Intelligence'}
         title="Weather, hydrology & infrastructure"
-        description={`${weatherSource === 'LIVE' ? 'Live Open-Meteo weather forecasts, simulated' : weatherSource === 'STALE' ? 'Open-Meteo weather (last fetch is stale), simulated' : 'Simulated weather and'} river-gauge data plus field-verified infrastructure reports. These feed route feasibility, effective lead times, demand and shortage risk.`}
-        actions={offline ? <SourceTag source="CACHED" /> : weatherSource ? <span className="flex items-center gap-1.5" title="Weather · rivers and roads"><SourceTag source={weatherSource} /><SourceTag source="SIMULATED" /></span> : <SourceTag source="SIMULATED" />}
+        description={DEMO_MODE
+          ? `${weatherSource === 'LIVE' ? 'Live Open-Meteo weather forecasts, simulated' : weatherSource === 'STALE' ? 'Open-Meteo weather (last fetch is stale), simulated' : 'Simulated weather and'} river-gauge data plus field-verified infrastructure reports. These feed route feasibility, effective lead times, demand and shortage risk.`
+          : `${weatherSource === 'LIVE' ? 'Live Open-Meteo weather forecasts' : weatherSource === 'STALE' ? 'Open-Meteo weather (last fetch is stale)' : 'Weather: source unavailable'} · river gauges: ${gaugesUnavailable ? 'source not configured' : 'gauge feed'} · field-verified infrastructure reports from the database. Road states are modelled from these inputs.`}
+        provenance={DEMO_MODE ? undefined : [weatherSource ?? 'UNAVAILABLE', 'DATABASE', 'MODELLED']}
+        actions={offline ? <SourceTag source="CACHED" /> : weatherSource ? <span className="flex items-center gap-1.5" title="Weather · rivers and roads"><SourceTag source={weatherSource} /><SourceTag source={riverTag} /></span> : <SourceTag source={DEMO_MODE ? 'SIMULATED' : 'UNAVAILABLE'} />}
       />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <KpiCard index={0} label="Peak disruption" value={Math.round(maxDis.w.disruption * 100)} format={(n) => `${Math.round(n)}%`} icon={<CloudRain className="size-4" />} tone={maxDis.w.disruption >= 0.6 ? 'critical' : 'warning'} hint={maxDis.a.community.name} />
-        <KpiCard index={1} label="Rivers at risk" value={aboveWarning} icon={<Droplets className="size-4" />} tone="info" hint={`${hydro.length} gauges monitored`} />
+        <KpiCard index={1} label="Rivers at risk" value={aboveWarning} icon={<Droplets className="size-4" />} tone="info" hint={gaugesUnavailable ? 'Gauge source not configured · field reports only' : `${hydro.length} gauges monitored`} />
         <KpiCard index={2} label="Roads closed / restricted" value={closed + restricted} icon={<Construction className="size-4" />} tone="critical" hint={`${closed} closed · ${restricted} restricted`} />
         <KpiCard index={3} label="Verified infra reports" value={verifiedInfra} icon={<ShieldCheck className="size-4" />} tone="success" hint={`${infra.length} total`} />
       </div>
@@ -59,7 +69,12 @@ export default function EnvironmentPage() {
         {tab === 'hydro' && <HydroTab />}
         {tab === 'infrastructure' && <InfraTab />}
       </div>
-      <p className="mt-4 text-[11px] text-fg-subtle">{weatherSource ? 'Weather comes from the Open-Meteo forecast API for each locality (a public model forecast, not IMD observations); river levels are deterministic simulated series, not CWC observations.' : 'Weather and river levels are deterministic simulated series for the four Assam districts, not IMD or CWC observations.'} River gauges are model gauges with demo thresholds (not CWC danger levels); access routes are schematic, not OpenStreetMap road geometry. Field observations from verified reports override simulated readings and are labelled MANUAL.</p>
+      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <AuthoritativeWarningsCard regions={scope.global ? REGION_NAMES : scope.zones} />
+        <DataSourcesCard categories={['weather', 'hydrology']} />
+      </div>
+      {!DEMO_MODE ? <p className="mt-4 text-[11px] text-fg-subtle" data-testid="environment-footnote">{weatherSource ? 'Weather comes from the Open-Meteo forecast API for each locality (a public model forecast, not IMD observations).' : 'No weather feed has succeeded, so weather values are not shown and no weather rule is applied.'} {gaugesUnavailable ? 'No river-gauge feed is configured: river levels are not shown or invented; only verified field flood reports affect roads and risk.' : ''} Access routes are schematic planning roads, not OpenStreetMap geometry (see the OSRM road route on the Routes page). Verified field observations are labelled MANUAL.</p> :
+      <p className="mt-4 text-[11px] text-fg-subtle">{weatherSource ? 'Weather comes from the Open-Meteo forecast API for each locality (a public model forecast, not IMD observations); river levels are deterministic simulated series, not CWC observations.' : 'Weather and river levels are deterministic simulated series for the four Assam districts, not IMD or CWC observations.'} River gauges are model gauges with demo thresholds (not CWC danger levels); access routes are schematic, not OpenStreetMap road geometry. Field observations from verified reports override simulated readings and are labelled MANUAL.</p>}
     </>
   );
 }
@@ -69,17 +84,18 @@ function WeatherTab() {
   const [cid, setCid] = useState('c-gogamukh');
   const a = assessments.find((x) => x.community.id === cid) ?? assessments[0];
   const w = env.weather.get(a.community.id)!;
+  const wNA = w.source === 'UNAVAILABLE';
   const series = [{ day: 0, label: 'Today', rainfallMm: w.rainfallMm, tMax: w.tempC, tMin: w.tempC, windKph: w.windKph, disruption: Math.round(w.disruption * 100) },
     ...w.forecast.map((d) => ({ day: d.day, label: `D+${d.day}`, rainfallMm: d.rainfallMm, tMax: d.tempMaxC, tMin: d.tempMinC, windKph: d.windKph, disruption: Math.round(disruptionOf(d).value * 100) }))];
   const rows = assessments.map((x) => ({ a: x, w: env.weather.get(x.community.id)! }));
   const columns: Column<(typeof rows)[number]>[] = [
     { key: 'c', header: 'Location', sortValue: (r) => r.a.community.name, cell: (r) => <div><p className="font-semibold text-fg">{r.a.community.name}</p><p className="text-[11px] text-fg-subtle">{r.a.community.region}</p></div> },
-    { key: 'cond', header: 'Now', sortValue: (r) => r.w.condition, cell: (r) => <span className="text-xs">{COND[r.w.condition]}</span> },
-    { key: 'rain', header: 'Rain', align: 'right', sortValue: (r) => r.w.rainfallMm, cell: (r) => <span className="mono">{r.w.rainfallMm} mm</span> },
-    { key: 't', header: 'Temp', align: 'right', sortValue: (r) => r.w.tempC, cell: (r) => <span className="mono">{r.w.tempC}°C</span>, hideBelow: 'md' },
-    { key: 'wind', header: 'Wind', align: 'right', sortValue: (r) => r.w.windKph, cell: (r) => <span className="mono">{r.w.windKph} km/h</span>, hideBelow: 'md' },
-    { key: 'vis', header: 'Visibility', align: 'right', sortValue: (r) => r.w.visibilityKm, cell: (r) => <span className="mono">{r.w.visibilityKm} km</span>, hideBelow: 'lg' },
-    { key: 'dis', header: 'Disruption (3 d)', align: 'right', sortValue: (r) => r.w.disruption, cell: (r) => <span className={cn('mono font-semibold', r.w.disruption >= 0.6 ? 'text-critical' : r.w.disruption >= 0.3 ? 'text-warning' : 'text-fg-muted')}>{Math.round(r.w.disruption * 100)}%</span> },
+    { key: 'cond', header: 'Now', sortValue: (r) => r.w.condition, cell: (r) => <span className="text-xs">{r.w.source === 'UNAVAILABLE' ? NA : COND[r.w.condition]}</span> },
+    { key: 'rain', header: 'Rain', align: 'right', sortValue: (r) => r.w.rainfallMm, cell: (r) => <span className="mono">{r.w.source === 'UNAVAILABLE' ? '—' : `${r.w.rainfallMm} mm`}</span> },
+    { key: 't', header: 'Temp', align: 'right', sortValue: (r) => r.w.tempC, cell: (r) => <span className="mono">{r.w.source === 'UNAVAILABLE' ? '—' : `${r.w.tempC}°C`}</span>, hideBelow: 'md' },
+    { key: 'wind', header: 'Wind', align: 'right', sortValue: (r) => r.w.windKph, cell: (r) => <span className="mono">{r.w.source === 'UNAVAILABLE' ? '—' : `${r.w.windKph} km/h`}</span>, hideBelow: 'md' },
+    { key: 'vis', header: 'Visibility', align: 'right', sortValue: (r) => r.w.visibilityKm, cell: (r) => <span className="mono">{r.w.source === 'UNAVAILABLE' ? '—' : `${r.w.visibilityKm} km`}</span>, hideBelow: 'lg' },
+    { key: 'dis', header: 'Disruption (3 d)', align: 'right', sortValue: (r) => r.w.disruption, cell: (r) => r.w.source === 'UNAVAILABLE' ? <span className="text-xs text-fg-subtle">n/a</span> : <span className={cn('mono font-semibold', r.w.disruption >= 0.6 ? 'text-critical' : r.w.disruption >= 0.3 ? 'text-warning' : 'text-fg-muted')}>{Math.round(r.w.disruption * 100)}%</span> },
     { key: 'src', header: 'Source', align: 'right', cell: (r) => <SourceTag source={r.w.source} /> },
   ];
   return (
@@ -93,6 +109,7 @@ function WeatherTab() {
           actions={<FilterSelect label="Location" value={a.community.id} onChange={setCid} options={assessments.map((x) => ({ value: x.community.id, label: x.community.name }))} />}
           footer={<Legend items={[{ label: 'Rainfall (mm)', color: C.info }, { label: 'Max °C', color: C.brand }, { label: 'Min °C', color: C.fgSubtle, dashed: true }, { label: 'Disruption %', color: C.critical, dashed: true }]} />}
         >
+          {wNA ? <div className="flex h-full items-center justify-center text-xs text-fg-muted" data-testid="weather-unavailable">{NA}: no weather feed has succeeded for this locality.</div> :
           <ComposedChart data={series}>
             <CartesianGrid {...gridProps} />
             <XAxis dataKey="label" {...axisProps} interval={1} />
@@ -103,19 +120,19 @@ function WeatherTab() {
             <Line yAxisId="l" type="monotone" dataKey="tMax" name="Max °C" stroke={C.brand} strokeWidth={2} dot={false} />
             <Line yAxisId="l" type="monotone" dataKey="tMin" name="Min °C" stroke={C.fgSubtle} strokeDasharray="4 4" dot={false} />
             <Line yAxisId="r" type="monotone" dataKey="disruption" name="Disruption %" stroke={C.critical} strokeDasharray="5 4" dot={false} />
-          </ComposedChart>
+          </ComposedChart>}
         </ChartCard>
         <Card>
-          <CardHeader title="Current conditions" subtitle={`${a.community.name} · observed ${timeAgo(w.observedAt)}`} icon={<Thermometer className="size-4" />} actions={<SourceTag source={w.source} />} />
+          <CardHeader title="Current conditions" subtitle={wNA ? `${a.community.name} · weather source unavailable` : `${a.community.name} · observed ${timeAgo(w.observedAt)}`} icon={<Thermometer className="size-4" />} actions={<SourceTag source={w.source} />} />
           <div className="grid grid-cols-2 gap-2 px-5 pt-4">
-            <Stat icon={<CloudRain className="size-3.5" />} label="Rainfall" value={`${w.rainfallMm} mm`} />
-            <Stat icon={<Thermometer className="size-3.5" />} label="Temperature" value={`${w.tempC}°C`} />
-            <Stat icon={<Wind className="size-3.5" />} label="Wind" value={`${w.windKph} km/h`} />
-            <Stat icon={<Eye className="size-3.5" />} label="Visibility" value={`${w.visibilityKm} km`} />
+            <Stat icon={<CloudRain className="size-3.5" />} label="Rainfall" value={wNA ? NA : `${w.rainfallMm} mm`} />
+            <Stat icon={<Thermometer className="size-3.5" />} label="Temperature" value={wNA ? NA : `${w.tempC}°C`} />
+            <Stat icon={<Wind className="size-3.5" />} label="Wind" value={wNA ? NA : `${w.windKph} km/h`} />
+            <Stat icon={<Eye className="size-3.5" />} label="Visibility" value={wNA ? NA : `${w.visibilityKm} km`} />
           </div>
           <div className="px-5 pb-5 pt-4">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">Disruption index (today + 3 d)</p>
-            <p className={cn('mono mt-1 text-2xl font-bold', w.disruption >= 0.6 ? 'text-critical' : w.disruption >= 0.3 ? 'text-warning' : 'text-success')}>{Math.round(w.disruption * 100)}%</p>
+            <p className={cn('mono mt-1 text-2xl font-bold', wNA ? 'text-fg-subtle' : w.disruption >= 0.6 ? 'text-critical' : w.disruption >= 0.3 ? 'text-warning' : 'text-success')}>{wNA ? 'n/a' : `${Math.round(w.disruption * 100)}%`}</p>
             <ul className="mt-2 space-y-1 text-xs text-fg-muted">{w.disruptionReasons.length ? w.disruptionReasons.map((r) => <li key={r}>• {r}</li>) : <li>No significant weather disruption.</li>}</ul>
             {a.demandModifiers.length > 0 && <div className="mt-3 rounded-md border border-warning/25 bg-warning/5 px-3 py-2 text-[11px] text-fg-muted">{a.demandModifiers.map((m) => <p key={m.reason}>Demand ×{m.factor} ({m.resource}): {m.reason}</p>)}</div>}
             <Link to={`/dashboard/routes?tab=network&c=${a.community.id}`} className="mt-3 inline-flex text-xs font-semibold text-brand hover:text-brand-bright">View route options →</Link>
@@ -139,6 +156,7 @@ function HydroTab() {
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       {gauges.map((g) => {
         const h = env.hydroById.get(g.id)!;
+        if (h.source === 'UNAVAILABLE') return <UnavailableGauge key={g.id} gaugeId={g.id} />;
         const data = [...h.history.map((x) => ({ label: x.day === 0 ? 'Now' : `D${x.day}`, observed: x.levelM, forecast: x.day === 0 ? x.levelM : undefined })), ...h.forecast.map((x) => ({ label: `D+${x.day}`, observed: undefined, forecast: x.levelM }))];
         const roads = h.affectedRoadIds.map((id) => env.roadsById.get(id)!).filter(Boolean);
         return (
@@ -172,9 +190,33 @@ function HydroTab() {
         );
       })}
       <Card className="p-5 lg:col-span-2">
-        <p className="text-xs leading-relaxed text-fg-muted"><span className="font-semibold text-fg">Rule-based hydrology model.</span> Level = base level + sensitivity × 3-day catchment rainfall. A verified flood report adds its observed rise (decaying over ~4 days). At or above <span className="text-critical">danger</span> the crossing road closes; at <span className="text-warning">warning</span> it is restricted. Forecast peaks within 3 days mark roads as "forecast to close" and penalise them in route optimisation.</p>
+        {!DEMO_MODE ? <p className="text-xs leading-relaxed text-fg-muted"><span className="font-semibold text-fg">Server mode hydrology.</span> River levels are shown only from a configured gauge feed (none is configured: CWC does not publish station positions or thresholds openly — see Authoritative warnings below). Without a feed, no level or forecast is synthesised; a verified field flood report restricts the crossing road and raises flood risk for the linked communities.</p> :
+        <p className="text-xs leading-relaxed text-fg-muted"><span className="font-semibold text-fg">Rule-based hydrology model.</span> Level = base level + sensitivity × 3-day catchment rainfall. A verified flood report adds its observed rise (decaying over ~4 days). At or above <span className="text-critical">danger</span> the crossing road closes; at <span className="text-warning">warning</span> it is restricted. Forecast peaks within 3 days mark roads as "forecast to close" and penalise them in route optimisation.</p>}
       </Card>
     </div>
+  );
+}
+
+/** Gauge card when no river-gauge feed is configured (server mode): no level, chart or forecast is invented. */
+function UnavailableGauge({ gaugeId }: { gaugeId: string }) {
+  const { env, byId } = useModel();
+  const name = useCommunityName();
+  const g = env.gauges.find((x) => x.id === gaugeId)!;
+  const h = env.hydroById.get(gaugeId)!;
+  const roads = h.affectedRoadIds.map((id) => env.roadsById.get(id)!).filter(Boolean);
+  return (
+    <Card className="flex flex-col" data-testid={`gauge-unavailable-${g.id}`}>
+      <CardHeader title={g.name.replace(' model gauge', ' gauge point')} subtitle={`${g.river} · ${g.region}`} icon={<Droplets className="size-4" />} actions={<div className="flex items-center gap-2"><SourceTag source="UNAVAILABLE" />{h.reportedFlooding && <RiskBadge risk={h.risk} />}</div>} />
+      <div className="px-5 py-6 text-center">
+        <p className="text-sm font-semibold text-fg-muted">Source not configured</p>
+        <p className="mt-1 text-xs text-fg-subtle">No river-gauge feed is connected for the {g.river}. No level, threshold crossing or forecast is shown.</p>
+      </div>
+      <div className="mt-auto space-y-2 border-t border-line px-5 py-3 text-xs">
+        {h.reportedFlooding && <p className="font-semibold text-critical">Flooding confirmed by a verified field report — crossing restricted.</p>}
+        <p className="text-fg-muted"><span className="text-fg-subtle">Communities: </span>{g.communityIds.map((id) => <Link key={id} to={`/dashboard/map?c=${id}`} className="mr-2 font-semibold text-fg hover:text-brand">{name(id)} <span className="font-normal text-fg-subtle">({byId.get(id)?.risk})</span></Link>)}</p>
+        <p className="text-fg-muted"><span className="text-fg-subtle">Routes crossing: </span>{roads.length ? roads.map((r) => <span key={r.id} className="mr-2 inline-flex items-center gap-1">{r.name} <RoadBadge status={r.status} /></span>) : 'none'}</p>
+      </div>
+    </Card>
   );
 }
 

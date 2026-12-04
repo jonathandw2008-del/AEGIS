@@ -33,10 +33,15 @@ export interface ModelState {
   lastSyncAt: string | null;
   observedWeather?: Record<string, ObservedWeather>;
   observedGauges?: Record<string, ObservedGauge>;
+  /**
+   * true (browser demo mode): missing weather/river feeds are filled with deterministic simulated series.
+   * false (server mode): nothing is synthesised — missing sources are UNAVAILABLE and the model runs without them.
+   */
+  simulation?: boolean;
 }
 
 export function runCore(s: Omit<ModelState, 'vehicleState' | 'alertStates'>) {
-  const env = buildEnvironment({ communities: s.communities, reports: s.reports, roadOverrides: s.roadOverrides, simulatedDays: s.simulatedDays, offline: s.offline, lastSyncAt: s.lastSyncAt, observedWeather: s.observedWeather, observedGauges: s.observedGauges });
+  const env = buildEnvironment({ communities: s.communities, reports: s.reports, roadOverrides: s.roadOverrides, simulatedDays: s.simulatedDays, offline: s.offline, lastSyncAt: s.lastSyncAt, observedWeather: s.observedWeather, observedGauges: s.observedGauges, simulation: s.simulation });
   const inputs = { communities: s.communities, deliveries: s.deliveries, reports: s.reports, coefficients: s.coefficients, categories: s.categories, thresholds: s.thresholds, env, vehicles: VEHICLES };
   const pendingByCommunity = new Map<string, number>();
   s.allocations.forEach((a) => {
@@ -54,11 +59,11 @@ export function runCore(s: Omit<ModelState, 'vehicleState' | 'alertStates'>) {
 export function runOps(s: ModelState, core: ReturnType<typeof runCore>) {
   const telemetry = buildTelemetry({
     vehicles: VEHICLES, vehicleState: s.vehicleState, deliveries: s.deliveries, depots: DEPOTS, communities: s.communities,
-    roadsByCommunity: core.env.roadsByCommunity, weather: core.env.weather, offline: s.offline,
+    roadsByCommunity: core.env.roadsByCommunity, weather: core.env.weather, offline: s.offline, simulation: s.simulation,
   });
   const alerts = buildAlerts({
     assessments: core.assessments, env: core.env, deliveries: s.deliveries, reports: s.reports, communities: s.communities,
-    telemetry, categories: s.categories, alertStates: s.alertStates, offline: s.offline,
+    telemetry, categories: s.categories, alertStates: s.alertStates, offline: s.offline, simulation: s.simulation,
   });
   return { telemetry, alerts };
 }

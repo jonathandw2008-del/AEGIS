@@ -21,6 +21,7 @@ import { REPORT_CATEGORY_LABELS } from '@/data/reports';
 import { REGION_BY_NAME } from '@/data/regions';
 import { fmt, fmtCompact, timeAgo } from '@/utils/format';
 import { cn } from '@/utils/cn';
+import { MODEL_SOURCE } from '@/services/provenance';
 
 interface Task { id: string; tone: 'critical' | 'warning' | 'info'; title: string; detail: string; to: string; cta: string; icon: typeof AlertTriangle }
 
@@ -113,7 +114,7 @@ export default function CoordinatorOverview() {
               {assessments.map((a) => <CommunityMarker key={a.community.id} c={a.community} risk={a.risk} selected={selected === a.community.id} onSelect={setSelected} />)}
             </BaseMap>
             <MapLegend />
-            <div className="pointer-events-none absolute right-3 top-3 z-[500]"><SourceTag source={offline ? 'CACHED' : 'SIMULATED'} /></div>
+            <div className="pointer-events-none absolute right-3 top-3 z-[500]"><SourceTag source={offline ? 'CACHED' : MODEL_SOURCE} /></div>
           </div>
         </Card>
 
@@ -157,7 +158,7 @@ export default function CoordinatorOverview() {
               return (
                 <li key={g.id} className="flex items-center gap-3 px-5 py-2.5">
                   <Waves className={cn('size-4 shrink-0', h.risk === 'critical' ? 'text-critical' : h.risk === 'warning' ? 'text-warning' : 'text-info')} />
-                  <span className="min-w-0 flex-1 text-[12px] text-fg-muted">{g.river} gauge <span className="mono text-fg">{h.levelM} m</span> · danger {g.dangerM} m · peak {h.peakM} m</span>
+                  <span className="min-w-0 flex-1 text-[12px] text-fg-muted">{h.source === 'UNAVAILABLE' ? <>{g.river} gauge · <span className="text-fg-subtle">source not configured</span>{h.reportedFlooding ? ' · verified flood report' : ''}</> : <>{g.river} gauge <span className="mono text-fg">{h.levelM} m</span> · danger {g.dangerM} m · peak {h.peakM} m</>}</span>
                   <RiskBadge risk={h.risk} />
                 </li>
               );

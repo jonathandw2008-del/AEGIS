@@ -12,9 +12,11 @@ import { REPORT_CATEGORY_LABELS } from '@/data/reports';
 import { confidenceBand, suggestedAction, reliabilityAssessment } from '@/services/verificationService';
 import { RISK_WEIGHTS } from '@/services/predictionService';
 import { runCore } from '@/services/modelService';
+import { SERVER_MODE } from '@/services/api';
 import type { Evidence, FieldReport, Priority, ReportCategory, ReportStatus } from '@/types';
 import { fmt, fmtDateTime, fmtDays, timeAgo } from '@/utils/format';
 import { cn } from '@/utils/cn';
+import { DEMO_MODE } from '@/services/provenance';
 
 const evIcon: Record<Evidence['kind'], typeof Image> = { photo: Image, document: FileText, gps: Navigation, audio: Mic };
 
@@ -67,7 +69,7 @@ export default function VerificationPage() {
   const impact = useMemo(() => {
     if (!sel) return null;
     const st = useAppStore.getState();
-    const base = { communities, deliveries, coefficients, categories, thresholds, allocations: st.allocations, centralStock: st.centralStock, depotStock: st.depotStock, roadOverrides: st.roadOverrides, simulatedDays: st.simulatedDays, offline: false, lastSyncAt: st.lastSyncAt };
+    const base = { communities, deliveries, coefficients, categories, thresholds, allocations: st.allocations, centralStock: st.centralStock, depotStock: st.depotStock, roadOverrides: st.roadOverrides, simulatedDays: st.simulatedDays, offline: false, lastSyncAt: st.lastSyncAt, observedWeather: st.observedWeather, observedGauges: st.observedGauges, simulation: !SERVER_MODE };
     const asIs = runCore({ ...base, reports: allReports }).byId.get(sel.communityId)!;
     const ifVerified = runCore({ ...base, reports: allReports.map((r) => (r.id === sel.id ? { ...r, status: 'verified' as const } : r)) }).byId.get(sel.communityId)!;
     const key = sel.resource;
@@ -96,7 +98,7 @@ export default function VerificationPage() {
     if (p.populationDelta) out.push(`Change population by ${p.populationDelta > 0 ? '+' : ''}${fmt(p.populationDelta)}; demand recalculated${p.populationDelta > 0 ? '; displacement alert raised' : ''}`);
     if (p.roadId) out.push(`Mark ${env.roadsById.get(p.roadId)?.name ?? p.roadId} ${p.bridgeDamaged ? 'closed (bridge damaged)' : p.roadStatus ?? 'closed'} → routes, ETAs and lead times recalculated`);
     if (p.gaugeId) out.push(`Add ${p.waterLevelRiseM ?? 0} m observed rise to ${env.gauges.find((g) => g.id === p.gaugeId)?.name} → flood risk, crossings and alerts updated`);
-    if (p.weather) out.push(`Override today's simulated weather with field observation (${p.weather.rainfallMm} mm, ${p.weather.tempC}°C, ${p.weather.windKph} km/h, ${p.weather.visibilityKm} km)`);
+    if (p.weather) out.push(`Override today's ${DEMO_MODE ? 'simulated' : 'feed'} weather with field observation (${p.weather.rainfallMm} mm, ${p.weather.tempC}°C, ${p.weather.windKph} km/h, ${p.weather.visibilityKm} km)`);
     return out;
   })();
 

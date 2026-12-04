@@ -17,6 +17,7 @@ import { downloadCSV } from '@/utils/csv';
 import { C } from '@/utils/tokens';
 import { fmt, fmtCompact } from '@/utils/format';
 import { cn } from '@/utils/cn';
+import { MODEL_SOURCE, DEMO_MODE } from '@/services/provenance';
 
 const NEED_COLORS = [C.brand, C.amber, C.info, C.success, C.fgMuted];
 
@@ -60,7 +61,7 @@ export default function AnalystOverview() {
     return { name: c.shortName, d3: within(3), d7: within(7), d14: within(14) };
   });
 
-  const gaugeSeries = env.gauges.map((g) => {
+  const gaugeSeries = env.gauges.filter((g) => env.hydroById.get(g.id)?.source !== 'UNAVAILABLE').map((g) => {
     const h = env.hydroById.get(g.id)!;
     return { name: g.river.replace(' River', ''), level: h.levelM, peak: h.peakM, warning: g.warningM, danger: g.dangerM, risk: h.risk };
   });
@@ -88,7 +89,7 @@ export default function AnalystOverview() {
       effective_lead_time_days: a.effectiveLeadTime, isolated: a.isolated ? 'yes' : 'no',
       min_days_cover: Math.min(...Object.values(a.forecasts).map((f) => +f.daysRemaining.toFixed(1))),
       critical_resources: a.criticalResources.map((k) => cat(k).shortName).join('; '),
-      environment_reasons: a.environment.reasons.join('; '), data: 'SIMULATED',
+      environment_reasons: a.environment.reasons.join('; '), data: MODEL_SOURCE,
     })));
     toast.success('Intelligence brief exported', `${assessments.length} communities saved as CSV.`);
   };
@@ -157,7 +158,7 @@ export default function AnalystOverview() {
             <Bar dataKey="d14" name="≤ 14 d" fill={C.brand} />
           </BarChart>
         </ChartCard>
-        <ChartCard title="Hydrological risk" subtitle={`River level vs danger level · ${roadStats.closed} roads closed, ${roadStats.restricted} restricted of ${roadStats.total}`} icon={<Waves className="size-4" />} height={240} actions={<Link to="/dashboard/environment" className="text-xs font-semibold text-brand hover:text-brand-bright">Detail →</Link>}>
+        <ChartCard title="Hydrological risk" subtitle={`${gaugeSeries.length ? 'River level vs danger level' : 'River gauges: source not configured'} · ${roadStats.closed} roads closed, ${roadStats.restricted} restricted of ${roadStats.total}`} icon={<Waves className="size-4" />} height={240} actions={<Link to="/dashboard/environment" className="text-xs font-semibold text-brand hover:text-brand-bright">Detail →</Link>}>
           <BarChart data={gaugeSeries}>
             <CartesianGrid {...gridProps} />
             <XAxis dataKey="name" {...axisProps} />
@@ -209,9 +210,9 @@ export default function AnalystOverview() {
           <div className="space-y-2 px-5 pb-5 pt-3 text-[12px] leading-relaxed text-fg-muted">
             <p>Risk = stock vs effective lead time {Math.round(RISK_WEIGHTS.stock * 100)}%, vulnerability {Math.round(RISK_WEIGHTS.vulnerability * 100)}%, criticality {Math.round(RISK_WEIGHTS.criticality * 100)}%, access {Math.round(RISK_WEIGHTS.access * 100)}%, verified reports {Math.round(RISK_WEIGHTS.reports * 100)}%, environment {Math.round(RISK_WEIGHTS.environment * 100)}%.</p>
             <p>Unmet demand counts community-resource pairs whose stock plus in-time resupply falls short of 14 days of modelled demand.</p>
-            <p>Fleet: {telemetry.filter((t) => t.status === 'en_route').length} vehicles en route, {telemetry.filter((t) => t.status === 'delayed').length} delayed, {telemetry.filter((t) => t.status === 'maintenance').length} in maintenance (simulated telemetry).</p>
+            <p>Fleet: {telemetry.filter((t) => t.status === 'en_route').length} vehicles en route, {telemetry.filter((t) => t.status === 'delayed').length} delayed, {telemetry.filter((t) => t.status === 'maintenance').length} in maintenance ({DEMO_MODE ? 'simulated telemetry' : 'GPS where trackers report, otherwise estimated from delivery progress'}).</p>
             <div className="flex flex-wrap gap-1.5 pt-1">
-              <Badge>Rule-based model</Badge><Badge>Simulated data</Badge><Badge tone="info">Read-only</Badge>
+              <Badge>Rule-based model</Badge><Badge>{DEMO_MODE ? 'Simulated data' : 'PostgreSQL records'}</Badge><Badge tone="info">Read-only</Badge>
             </div>
             <p className="pt-1 text-[11px] text-fg-subtle">Most at-risk now: {[...assessments].sort((a, b) => b.riskScore - a.riskScore).slice(0, 3).map((a) => a.community.name).join(', ')}.</p>
           </div>

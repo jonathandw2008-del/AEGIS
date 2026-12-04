@@ -87,6 +87,10 @@ export interface AppState {
   browserOnline: boolean;
   syncing: boolean;
   hydrated: boolean;
+  /** Server mode: backend AEGIS_MODE from /me (demo enables simulation controls only), the last pull error and when the database world was last loaded. */
+  backendMode: 'demo' | 'production' | null;
+  pullError: string | null;
+  serverLoadedAt: string | null;
 
   /** Demo mode: simulated sign-in (no server, no real credentials). */
   /** Demo-mode sign-in (`switched`: after the password was confirmed in the account-switch dialog). */
@@ -267,6 +271,9 @@ export const useAppStore = create<AppState>()(
         browserOnline: INITIAL_ONLINE,
         syncing: false,
         hydrated: false,
+        backendMode: null,
+        pullError: null,
+        serverLoadedAt: null,
 
         authorize: (perm, target) => {
           const st = get();
@@ -303,6 +310,7 @@ export const useAppStore = create<AppState>()(
               initials: op.name.split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase(), signedInAt: new Date().toISOString(),
             },
             // A different operator on this device: never replay someone else's queued commands under the new identity.
+            backendMode: me.mode,
             ...(switched ? { syncQueue: s.syncQueue.filter((e) => !OPEN_STATUSES.includes(e.status)), syncCursor: null, syncScope: null, audit: [] } : {}),
           }));
           await get().pullNow(true);
@@ -484,6 +492,8 @@ export const useAppStore = create<AppState>()(
                 syncScope: res.scope,
                 syncedVersions: res.versions ? { ...s.syncedVersions, ...res.versions } : s.syncedVersions,
                 lastSyncAt: new Date().toISOString(),
+                pullError: null,
+                serverLoadedAt: new Date().toISOString(),
                 // Role, zones or suspension changed by an administrator take effect immediately.
                 session: s.session && me ? { ...s.session, roleId: me.roleId, role: ROLES[me.roleId].title, name: me.name } : s.session,
               };
@@ -491,7 +501,8 @@ export const useAppStore = create<AppState>()(
             const me = get().operators.find((o) => o.id === get().session?.operatorId);
             if (me?.status === 'suspended') { toast.error('Access suspended', 'An administrator suspended your account.'); get().logout(); }
           } catch (err) {
-            if (err instanceof Error) set({ lastSyncAt: get().lastSyncAt });
+            // Surface the failure instead of silently showing whatever is in the local store.
+            set({ pullError: err instanceof Error ? err.message : 'Could not load data from the AEGIS server' });
           }
         },
 
@@ -588,8 +599,8 @@ export const useAppStore = create<AppState>()(
       version: 7,
       storage: createJSONStorage(() => dexieStorage),
       partialize: (s) => {
-        const { browserOnline: _b, syncing: _s, hydrated: _h, ...rest } = s;
-        void _b; void _s; void _h;
+        const { browserOnline: _b, syncing: _s, hydrated: _h, pullError: _p, ...rest } = s;
+        void _b; void _s; void _h; void _p;
         return rest;
       },
       migrate: (persisted, version) => {

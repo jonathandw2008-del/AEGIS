@@ -11,6 +11,7 @@ import { toast } from '@/store/useToastStore';
 import { fmtDateTime, timeAgo } from '@/utils/format';
 import { cn } from '@/utils/cn';
 import type { DataSource, SyncEvent, SyncStatus } from '@/types';
+import { MODEL_SOURCE, DEMO_MODE } from '@/services/provenance';
 
 const STATUS_TONE: Record<SyncStatus, 'warning' | 'info' | 'success' | 'critical'> = { pending: 'warning', syncing: 'info', synced: 'success', conflict: 'critical', failed: 'critical' };
 const show = (v: unknown) => (v === null || v === undefined ? '—' : typeof v === 'object' ? Object.entries(v as Record<string, unknown>).map(([k, x]) => `${k}: ${typeof x === 'object' ? JSON.stringify(x) : String(x)}`).join(' · ') : String(v));
@@ -23,7 +24,7 @@ export default function SyncPage() {
   const autoSync = useAppStore((s) => s.autoSync);
   const crisis = useAppStore((s) => s.crisisMode);
   const { setSimulatedOffline, setAutoSync, runSync, resolveConflict, discardSyncEvent } = useAppStore.getState();
-  const { env, offline } = useModel();
+  const { env, offline, telemetry } = useModel();
   const [info, setInfo] = useState<{ engine: string; bytes: number; remoteRows: number } | null>(null);
   const [filter, setFilter] = useState<SyncStatus | 'all' | 'open'>('open');
   const [discard, setDiscard] = useState<SyncEvent | null>(null);
@@ -55,12 +56,12 @@ export default function SyncPage() {
   ];
 
   const sources: { label: string; source: DataSource; note: string }[] = [
-    { label: 'Weather observations & forecast', source: env.source, note: env.source === 'LIVE' || env.source === 'STALE' ? 'External forecast feed via the AEGIS server; verified field observations shown as MANUAL' : 'Deterministic simulated series; verified field observations shown as MANUAL' },
-    { label: 'River gauges', source: env.hydro.some((h) => h.reportedFlooding) ? 'MANUAL' : env.hydro.find((h) => h.source === 'LIVE' || h.source === 'STALE')?.source ?? (offline ? 'CACHED' : 'SIMULATED'), note: env.hydro.some((h) => h.source === 'LIVE') ? 'Measured levels from the gauge feed + verified flood reports' : 'Simulated levels + verified flood reports' },
-    { label: 'Road & bridge status', source: env.roads.some((r) => r.source === 'MANUAL') ? 'MANUAL' : offline ? 'CACHED' : 'SIMULATED', note: 'Modelled; operator overrides and verified reports are MANUAL' },
-    { label: 'Fleet telemetry', source: offline ? 'CACHED' : 'SIMULATED', note: offline ? 'Frozen at last ping while offline' : 'Interpolated from delivery progress — no live GPS' },
-    { label: 'Forecasts & recommendations', source: offline ? 'PROVISIONAL' : 'SIMULATED', note: 'Calculated locally; provisional until synced' },
-    { label: 'Field reports & inventory edits', source: 'MANUAL', note: 'Entered by operators, stored in IndexedDB' },
+    { label: 'Weather observations & forecast', source: env.source, note: env.source === 'LIVE' || env.source === 'STALE' ? 'External forecast feed via the AEGIS server; verified field observations shown as MANUAL' : env.source === 'UNAVAILABLE' ? 'No weather feed has succeeded — weather rules are skipped' : 'Deterministic simulated series; verified field observations shown as MANUAL' },
+    { label: 'River gauges', source: env.hydro.find((h) => h.source === 'LIVE' || h.source === 'STALE')?.source ?? (offline ? 'CACHED' : env.hydro.some((h) => h.source === 'UNAVAILABLE') ? 'UNAVAILABLE' : 'SIMULATED'), note: env.hydro.some((h) => h.source === 'LIVE') ? 'Measured levels from the gauge feed + verified flood reports' : DEMO_MODE ? 'Simulated levels + verified flood reports' : 'Source not configured — no river level is shown; verified flood reports still apply' },
+    { label: 'Road & bridge status', source: env.roads.some((r) => r.source === 'MANUAL') ? 'MANUAL' : offline ? 'CACHED' : MODEL_SOURCE, note: 'Schematic planning roads, modelled from weather/gauge inputs; operator overrides and verified reports are MANUAL' },
+    { label: 'Fleet telemetry', source: offline ? 'CACHED' : telemetry.some((t) => t.source === 'LIVE') ? 'LIVE' : MODEL_SOURCE, note: offline ? 'Frozen at last ping while offline' : DEMO_MODE ? 'Interpolated from delivery progress — no live GPS' : 'GPS where a device tracker reports; otherwise estimated from delivery progress' },
+    { label: 'Forecasts & recommendations', source: offline ? 'PROVISIONAL' : MODEL_SOURCE, note: DEMO_MODE ? 'Calculated locally; provisional until synced' : 'Rule-based model on PostgreSQL records (also recomputed by the server worker)' },
+    { label: 'Field reports & inventory edits', source: DEMO_MODE ? 'MANUAL' : 'DATABASE', note: DEMO_MODE ? 'Entered by operators, stored in IndexedDB' : 'Entered by operators, persisted in PostgreSQL via the AEGIS API (queued in IndexedDB while offline)' },
   ];
 
   return (
@@ -155,7 +156,7 @@ export default function SyncPage() {
               </li>
             ))}
           </ul>
-          <p className="border-t border-line px-5 py-3 text-[11px] text-fg-subtle">{SERVER_MODE ? 'Connected to the AEGIS API. Feeds are labelled with their real source: LIVE only when an external feed (e.g. Open-Meteo) supplied the reading; otherwise SIMULATED.' : <>No data stream in this prototype is LIVE. The sync endpoint is simulated in a separate IndexedDB table; run the AEGIS API (server mode) to connect a real backend.</>}</p>
+          <p className="border-t border-line px-5 py-3 text-[11px] text-fg-subtle">{SERVER_MODE ? 'Connected to the AEGIS API. Feeds are labelled with their real source: LIVE only when an external feed (e.g. Open-Meteo) supplied the reading; DATABASE for PostgreSQL records; MODELLED for rule-based model output; UNAVAILABLE when no source is configured — nothing is simulated.' : <>No data stream in this prototype is LIVE. The sync endpoint is simulated in a separate IndexedDB table; run the AEGIS API (server mode) to connect a real backend.</>}</p>
         </Card>
       </div>
 

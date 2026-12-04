@@ -25,6 +25,7 @@ import type { Region, RiskLevel } from '@/types';
 import { C } from '@/utils/tokens';
 import { REGION_NAMES } from '@/data/regions';
 import { fmt, fmtCompact, timeAgo } from '@/utils/format';
+import { MODEL_SOURCE, DEMO_MODE } from '@/services/provenance';
 
 const REGIONS: Region[] = REGION_NAMES;
 
@@ -114,7 +115,7 @@ function AdminOverview() {
       <PageHeader
         eyebrow="Global Command Centre · Administrator"
         title="Global operations overview"
-        description="Complete operational picture across every region: communities, population, inventory, forecasts, alerts, fleet, approvals and access. Every figure is computed from the shared simulated dataset."
+        description={`Complete operational picture across every region: communities, population, inventory, forecasts, alerts, fleet, approvals and access. Every figure is computed from the shared ${DEMO_MODE ? 'simulated' : 'PostgreSQL'} dataset.`}
         actions={
           <>
             <FilterSelect label="Region" value={region} onChange={setRegion} options={[{ value: 'all', label: 'All regions' }, ...REGIONS.map((r) => ({ value: r, label: r }))]} />
@@ -150,7 +151,7 @@ function AdminOverview() {
               {visible.map((a) => <CommunityMarker key={a.community.id} c={a.community} risk={a.risk} selected={selected === a.community.id} onSelect={(id) => { setSelected(id); setNeedsFor(id); }} />)}
             </BaseMap>
             <MapLegend />
-            <div className="pointer-events-none absolute right-3 top-3 z-[500]"><SourceTag source={offline ? 'CACHED' : 'SIMULATED'} /></div>
+            <div className="pointer-events-none absolute right-3 top-3 z-[500]"><SourceTag source={offline ? 'CACHED' : MODEL_SOURCE} /></div>
           </div>
         </Card>
 

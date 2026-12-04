@@ -144,6 +144,10 @@ export function communityContext(c: Community, inputs: ModelInputs): CommunityCo
   inputs.env.hydro.forEach((h) => {
     const g = inputs.env.gauges.find((x) => x.id === h.gaugeId)!;
     if (!g.communityIds.includes(c.id)) return;
+    if (h.source === 'UNAVAILABLE') {
+      if (h.reportedFlooding) { flood = Math.max(flood, 0.6); reasons.push(`Verified flood report on the ${g.river} (no gauge feed)`); }
+      return;
+    }
     const v = h.risk === 'critical' ? 1 : h.risk === 'warning' ? (h.levelM >= g.warningM ? 0.6 : 0.4) : 0;
     if (v > flood) flood = v;
     if (v > 0) reasons.push(`${g.river} ${h.levelM} m${h.risk === 'critical' ? ' — above danger level' : h.peakM >= g.dangerM ? ` — forecast ${h.peakM} m by D+${h.peakDay}` : ' — above warning'}`);

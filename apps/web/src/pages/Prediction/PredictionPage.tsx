@@ -13,6 +13,7 @@ import { OutlookPanel } from '@/components/dashboard/Outlook';
 import type { ResourceForecast, ResourceKey, RiskLevel } from '@/types';
 import { C } from '@/utils/tokens';
 import { fmt, fmtDate, fmtDays } from '@/utils/format';
+import { DEMO_MODE } from '@/services/provenance';
 
 export default function PredictionPage() {
   const [params, setParams] = useSearchParams();
@@ -129,7 +130,7 @@ export default function PredictionPage() {
         <Card className="flex flex-col">
           <CardHeader
             title={view === 'compare' ? 'Current vs projected inventory' : 'Demand trend'}
-            subtitle={view === 'compare' ? `${a.community.name}: days of cover today vs at D+${H} (incl. in-flight resupply)` : `${cat(f.resource).name}: simulated consumption (last 30 days) vs modelled demand`}
+            subtitle={view === 'compare' ? `${a.community.name}: days of cover today vs at D+${H} (incl. in-flight resupply)` : DEMO_MODE ? `${cat(f.resource).name}: simulated consumption (last 30 days) vs modelled demand` : `${cat(f.resource).name}: modelled daily demand (no consumption history is recorded in the database)`}
             icon={<LineIcon className="size-4" />}
             actions={<Tabs value={view} onChange={setView} tabs={[{ value: 'compare', label: 'Compare' }, { value: 'trend', label: 'Trend' }]} />}
           />
@@ -151,7 +152,7 @@ export default function PredictionPage() {
                   <XAxis dataKey="day" {...axisProps} interval={4} />
                   <YAxis {...axisProps} width={48} tickFormatter={(v) => fmt(v)} />
                   <Tooltip content={<ChartTooltip unit={cat(f.resource).unit} />} cursor={lineCursor} />
-                  <Line type="monotone" dataKey="consumption" name="Consumption (simulated)" stroke={C.brand} strokeWidth={2} dot={false} />
+                  {DEMO_MODE && <Line type="monotone" dataKey="consumption" name="Consumption (simulated)" stroke={C.brand} strokeWidth={2} dot={false} />}
                   <Line type="monotone" dataKey="demand" name="Modelled demand" stroke={C.fgSubtle} strokeDasharray="5 5" dot={false} />
                 </LineChart>
               )}

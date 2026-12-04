@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { useAppStore, isOnline } from '@/store/useAppStore';
 import { runCore, runOps } from '@/services/modelService';
+import { SERVER_MODE } from '@/services/api';
 import type { ResourceKey } from '@/types';
 import { useAuth } from '@/hooks/useAuth';
 
@@ -49,11 +50,11 @@ export function useGlobalModel() {
   const observedGauges = useAppStore((s) => s.observedGauges);
 
   const core = useMemo(
-    () => runCore({ communities, deliveries, reports, allocations, coefficients, categories, thresholds, centralStock, depotStock, roadOverrides, simulatedDays, offline, lastSyncAt, observedWeather, observedGauges }),
+    () => runCore({ communities, deliveries, reports, allocations, coefficients, categories, thresholds, centralStock, depotStock, roadOverrides, simulatedDays, offline, lastSyncAt, observedWeather, observedGauges, simulation: !SERVER_MODE }),
     [communities, deliveries, reports, allocations, coefficients, categories, thresholds, centralStock, depotStock, roadOverrides, simulatedDays, offline, lastSyncAt, observedWeather, observedGauges],
   );
   const ops = useMemo(
-    () => runOps({ communities, deliveries, reports, allocations, coefficients, categories, thresholds, centralStock, roadOverrides, simulatedDays, offline, lastSyncAt, vehicleState, alertStates }, core),
+    () => runOps({ communities, deliveries, reports, allocations, coefficients, categories, thresholds, centralStock, roadOverrides, simulatedDays, offline, lastSyncAt, vehicleState, alertStates, simulation: !SERVER_MODE }, core),
     [core, communities, deliveries, reports, allocations, coefficients, categories, thresholds, centralStock, roadOverrides, simulatedDays, offline, lastSyncAt, vehicleState, alertStates],
   );
   return { ...core, ...ops, offline };

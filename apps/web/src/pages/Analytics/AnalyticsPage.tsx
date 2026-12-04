@@ -14,6 +14,7 @@ import type { CommunityAssessment, FleetTelemetry, Recommendation } from '@/type
 import type { Environment } from '@/services/environmentService';
 import { VEHICLES } from '@/data/depots';
 import { isoDate } from '@/utils/dates';
+import { DEMO_MODE } from '@/services/provenance';
 
 const defaultRange = (): DateRangeValue => ({ from: isoDate(new Date(Date.now() - 182 * 86400000)), to: null });
 
@@ -38,7 +39,7 @@ export default function AnalyticsPage() {
       <PageHeader
         eyebrow="Impact Analytics"
         title="Impact analytics"
-        description="Outcomes computed from the allocation and delivery records. Includes ~6 months of simulated history plus everything you do in this session."
+        description={DEMO_MODE ? "Outcomes computed from the allocation and delivery records. Includes ~6 months of simulated history plus everything you do in this session." : "Outcomes computed from the allocation and delivery records stored in PostgreSQL. Historical records were initially loaded from the AEGIS demo seed; new activity is real."}
         actions={!isDefault && <Button variant="ghost" icon={<RotateCcw className="size-4" />} onClick={() => { setRange(defaultRange()); setCommunityId('all'); setResource('all'); setStatus('all'); }}>Reset filters</Button>}
       />
 
@@ -163,7 +164,7 @@ export default function AnalyticsPage() {
 
       <OpsIntelligence assessments={assessments} env={env} telemetry={telemetry} recommendations={recommendations} />
 
-      <p className="mt-4 text-center text-[11px] text-fg-subtle">All metrics are demo data derived from simulated records. They are not real-world outcomes.</p>
+      <p className="mt-4 text-center text-[11px] text-fg-subtle">{DEMO_MODE ? 'All metrics are demo data derived from simulated records. They are not real-world outcomes.' : 'Metrics are computed from database records. Records loaded from the demo seed are illustrative, not real-world outcomes.'}</p>
     </>
   );
 }
@@ -191,9 +192,10 @@ function OpsIntelligence({ assessments, env, telemetry, recommendations }: { ass
   const fleetStatus = (['available', 'assigned', 'en_route', 'delayed', 'maintenance', 'low_fuel'] as const).map((st) => ({ status: st.replace('_', ' '), count: telemetry.filter((t) => t.status === st).length, key: st }));
   const fleetColor: Record<string, string> = { available: C.success, assigned: C.info, en_route: C.brand, delayed: C.critical, maintenance: C.fgSubtle, low_fuel: C.warning };
   const fuel = telemetry.map((t) => ({ name: VEHICLES.find((v) => v.id === t.vehicleId)!.callsign.slice(-3), fuel: t.fuelPct }));
-  const rivers = env.hydro.map((h) => { const g = env.gauges.find((x) => x.id === h.gaugeId)!; return { name: g.river.split(' ')[0], now: Math.round((h.levelM / g.dangerM) * 100), peak: Math.round((h.peakM / g.dangerM) * 100) }; });
+  const rivers = env.hydro.filter((h) => h.source !== 'UNAVAILABLE').map((h) => { const g = env.gauges.find((x) => x.id === h.gaugeId)!; return { name: g.river.split(' ')[0], now: Math.round((h.levelM / g.dangerM) * 100), peak: Math.round((h.peakM / g.dangerM) * 100) }; });
   const regions = [...new Set(assessments.map((a) => a.community.region))].map((r) => {
-    const list = assessments.filter((a) => a.community.region === r);
+    const list = assessments.filter((a) => a.community.region === r && env.weather.get(a.community.id)?.source !== 'UNAVAILABLE');
+    if (!list.length) return { name: r.split(' ')[0], disruption: 0, rain: 0 };
     return { name: r.split(' ')[0], disruption: Math.round(Math.max(...list.map((a) => (env.weather.get(a.community.id)?.disruption ?? 0))) * 100), rain: Math.round(list.reduce((s, a) => s + (env.weather.get(a.community.id)?.forecast.slice(0, 7).reduce((t, d) => t + d.rainfallMm, 0) ?? 0), 0) / list.length) };
   });
   const envImpact = assessments.map((a) => ({ name: short(a.community.name), baseline: a.baselineRiskScore, current: a.riskScore })).sort((x, y) => y.current - x.current);
@@ -206,7 +208,7 @@ function OpsIntelligence({ assessments, env, telemetry, recommendations }: { ass
   return (
     <>
       <h2 className="mt-8 text-[15px] font-semibold text-fg">Operations intelligence</h2>
-      <p className="mb-3 text-xs text-fg-subtle">Current state from the environment, fleet and allocation models (simulated).</p>
+      <p className="mb-3 text-xs text-fg-subtle">Current state from the environment, fleet and allocation models ({DEMO_MODE ? 'simulated' : 'modelled from database and feed inputs'}).</p>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
         <ChartCard title="Fleet status" subtitle="Vehicles by telemetry status" icon={<Truck className="size-4" />} height={220}>
           <BarChart data={fleetStatus}>
@@ -217,7 +219,7 @@ function OpsIntelligence({ assessments, env, telemetry, recommendations }: { ass
             <Bar dataKey="count" name="Vehicles" radius={[4, 4, 0, 0]}>{fleetStatus.map((f) => <Cell key={f.key} fill={fleetColor[f.key]} />)}</Bar>
           </BarChart>
         </ChartCard>
-        <ChartCard title="Fuel levels" subtitle="Simulated fuel % per vehicle · 20% low-fuel line" icon={<Fuel className="size-4" />} height={220}>
+        <ChartCard title="Fuel levels" subtitle={`${DEMO_MODE ? 'Simulated' : 'Database'} fuel % per vehicle · 20% low-fuel line`} icon={<Fuel className="size-4" />} height={220}>
           <BarChart data={fuel}>
             <CartesianGrid {...gridProps} />
             <XAxis dataKey="name" {...axisProps} />

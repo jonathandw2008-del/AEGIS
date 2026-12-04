@@ -8,6 +8,7 @@ import { useAppStore } from '@/store/useAppStore';
 import { useCommunityName } from '@/hooks/useModel';
 import { REPORT_CATEGORY_LABELS } from '@/data/reports';
 import { timeAgo } from '@/utils/format';
+import { DEMO_MODE } from '@/services/provenance';
 
 export default function FieldPage() {
   const { scope, canOpen } = useAuth();
@@ -62,7 +63,7 @@ export default function FieldPage() {
             <Info className="mt-0.5 size-4 shrink-0 text-brand" />
             <div className="space-y-1.5">
               <p><span className="font-semibold text-fg">What happens next.</span> Every report enters the verification queue with a timestamp, source and evidence.</p>
-              <p>When verified: inventory counts replace system stock; population changes update demographics; road and flood reports close or restrict routes; weather observations override simulated readings. Forecasts, allocations, routes and alerts recalculate automatically.</p>
+              <p>When verified: inventory counts replace system stock; population changes update demographics; road and flood reports close or restrict routes; weather observations override {DEMO_MODE ? 'simulated' : 'feed'} readings. Forecasts, allocations, routes and alerts recalculate automatically.</p>
             </div>
           </Card>
         </div>

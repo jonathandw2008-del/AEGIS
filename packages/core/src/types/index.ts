@@ -264,11 +264,31 @@ export interface FieldReport {
   origin?: 'online' | 'offline';
   /** Whether verification side-effects (inventory/population) have been applied. */
   applied?: boolean;
+  /** Real position captured from the reporting device's GPS (absent = placed at the locality's OSM coordinates). */
+  location?: ReportLocation;
+}
+
+/** A device GPS fix attached to a field report. Never synthesised: absent when the device gave no fix. */
+export interface ReportLocation {
+  lat: number;
+  lng: number;
+  /** Reported horizontal accuracy (m), if the device provided it. */
+  accuracyM?: number;
+  capturedAt: string;
+  source: 'device_gps';
 }
 
 /* ---------- Environment, infrastructure, fleet ---------- */
 
-export type DataSource = 'LIVE' | 'SIMULATED' | 'CACHED' | 'MANUAL' | 'STALE' | 'PROVISIONAL';
+/**
+ * Data provenance.
+ *   LIVE        fetched from a real external feed and fresh        STALE        a real feed, older than its freshness window
+ *   DATABASE    stored in the AEGIS PostgreSQL database            MANUAL       entered or verified by an operator
+ *   MODELLED    calculated by the AEGIS rule-based model from database/feed inputs (never live external data)
+ *   SIMULATED   synthetic demo data (browser demo mode only)       UNAVAILABLE  source not configured or not reachable
+ *   CACHED / PROVISIONAL  offline copies / offline calculations awaiting sync
+ */
+export type DataSource = 'LIVE' | 'SIMULATED' | 'CACHED' | 'MANUAL' | 'STALE' | 'PROVISIONAL' | 'DATABASE' | 'MODELLED' | 'UNAVAILABLE';
 export type CommsStatus = 'online' | 'intermittent' | 'offline';
 export type RoadStatus = 'open' | 'restricted' | 'closed';
 export type RouteMode = 'road' | 'air';
@@ -368,6 +388,8 @@ export interface VehicleState {
   maintenance: boolean;
   odometerKm: number;
   lastPingAt: string;
+  /** Last real GPS fix from the vehicle's tracker (POST /telemetry). Absent = no tracker; position is simulated. */
+  gps?: { lat: number; lng: number; recordedAt: string; speedKph?: number };
 }
 
 export interface FleetTelemetry {
@@ -380,6 +402,10 @@ export interface FleetTelemetry {
   etaHours: number | null;
   lastPingAt: string;
   source: DataSource;
+  /** 'gps' = position from the vehicle's tracker (LIVE, or STALE when old); 'simulated' = interpolated demo position. */
+  positionSource: 'gps' | 'simulated';
+  /** Minutes since the last GPS fix (null without a tracker). */
+  gpsAgeMin: number | null;
 }
 
 export interface RouteOption {

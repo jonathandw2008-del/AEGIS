@@ -18,7 +18,7 @@ let app: FastifyInstance;
 let sql: Sql;
 
 const config = (databaseUrl: string): Config => ({
-  mode: 'demo', port: 0, host: '127.0.0.1', corsOrigins: [], databaseUrl, redisUrl: null, oidc: null, devTokens: true, keycloakAdmin: null, s3: null, accountSwitch: { enabled: true, clientId: 'aegis-cli' },
+  mode: 'demo', port: 0, host: '127.0.0.1', corsOrigins: [], databaseUrl, redisUrl: null, oidc: null, devTokens: true, keycloakAdmin: null, s3: null, accountSwitch: { enabled: true, clientId: 'aegis-cli' }, routing: { osrmUrl: null, isPublicDemo: false },
 });
 
 type Res = { status: number; body: any };

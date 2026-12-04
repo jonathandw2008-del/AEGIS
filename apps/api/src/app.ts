@@ -17,8 +17,9 @@ import { registerSimRoutes } from './routes/sim';
 import { registerRegionRoutes } from './routes/regions';
 import { registerOperatorRoutes } from './routes/operators';
 import { registerAuthRoutes, createPasswordGrant, createSessionGrant, type PasswordGrant, type SessionGrant } from './routes/auth';
+import { registerExternalRoutes, createOsrmProvider, type RouteProvider } from './routes/external';
 
-export interface AppDeps { sql: Sql; bus: Bus; jobs: Jobs; storage: Storage | null; idp: IdpSync; passwordGrant: PasswordGrant | null; sessionGrant: SessionGrant | null }
+export interface AppDeps { sql: Sql; bus: Bus; jobs: Jobs; storage: Storage | null; idp: IdpSync; passwordGrant: PasswordGrant | null; sessionGrant: SessionGrant | null; routeProvider: RouteProvider | null }
 
 /** Build the API (no listening) — used by the server entrypoint and by integration tests via app.inject(). */
 export async function buildApp(config: Config, overrides: Partial<AppDeps> = {}): Promise<{ app: FastifyInstance; deps: AppDeps }> {
@@ -35,6 +36,7 @@ export async function buildApp(config: Config, overrides: Partial<AppDeps> = {})
     idp: overrides.idp ?? createIdpSync(config.keycloakAdmin, (m) => app.log.warn(m)),
     passwordGrant: overrides.passwordGrant !== undefined ? overrides.passwordGrant : createPasswordGrant(config),
     sessionGrant: overrides.sessionGrant !== undefined ? overrides.sessionGrant : createSessionGrant(config),
+    routeProvider: overrides.routeProvider !== undefined ? overrides.routeProvider : createOsrmProvider(config),
   };
 
   await app.register(cors, { origin: config.corsOrigins, credentials: false, methods: ['GET', 'POST', 'PUT', 'OPTIONS'], allowedHeaders: ['Authorization', 'Content-Type', 'Accept'] });
@@ -62,6 +64,7 @@ export async function buildApp(config: Config, overrides: Partial<AppDeps> = {})
   registerRegionRoutes(app, deps);
   registerOperatorRoutes(app, deps);
   registerAuthRoutes(app, { sql: deps.sql, config, passwordGrant: deps.passwordGrant, sessionGrant: deps.sessionGrant });
+  registerExternalRoutes(app, { sql: deps.sql, config, routeProvider: deps.routeProvider });
   registerEvidenceRoutes(app, deps);
   registerTelemetryRoutes(app, deps);
   registerEventRoutes(app, deps);

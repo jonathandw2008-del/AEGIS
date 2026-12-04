@@ -8,10 +8,13 @@ import { useModel, useCommunityName } from '@/hooks/useModel';
 import { useAuth } from '@/hooks/useAuth';
 import { useAppStore } from '@/store/useAppStore';
 import { toast } from '@/store/useToastStore';
+import { AuthoritativeWarningsCard } from '@/components/dashboard/DataSources';
+import { REGION_NAMES } from '@aegis/core/data/regions';
 import { downloadCSV } from '@/utils/csv';
 import { fmtDateTime, timeAgo } from '@/utils/format';
 import { cn } from '@/utils/cn';
 import type { AlertKind, AlertSeverity, EmergencyAlert } from '@/types';
+import { MODEL_SOURCE } from '@/services/provenance';
 
 export const ALERT_KIND_LABEL: Record<AlertKind, string> = {
   shortage: 'Resource shortage', flood: 'Flood', road_closure: 'Road closure', delivery_delay: 'Delivery delay',
@@ -62,12 +65,14 @@ export default function AlertsPage() {
         <KpiCard index={3} label="Unacknowledged" value={active.length} icon={<CheckCircle2 className="size-4" />} tone="info" hint={`${alerts.length} total`} />
       </div>
 
+      <AuthoritativeWarningsCard className="mt-4" regions={scope.global ? REGION_NAMES : scope.zones} />
+
       <Card className="mt-4 flex flex-wrap items-center gap-2 p-3">
         <SearchInput value={q} onChange={setQ} placeholder="Search alerts…" className="w-full sm:w-60" />
         <FilterSelect label="Severity" value={sev} onChange={setSev} options={[{ value: 'all', label: 'All severities' }, { value: 'critical', label: 'Critical' }, { value: 'high', label: 'High' }, { value: 'medium', label: 'Medium' }, { value: 'low', label: 'Low' }]} />
         <FilterSelect label="Type" value={kind} onChange={setKind} options={[{ value: 'all', label: 'All types' }, ...(Object.keys(ALERT_KIND_LABEL) as AlertKind[]).map((k) => ({ value: k, label: ALERT_KIND_LABEL[k] }))]} />
         <FilterSelect label="Status" value={status} onChange={setStatus} options={[{ value: 'open', label: 'Open (active + acknowledged)' }, { value: 'active', label: 'Active' }, { value: 'acknowledged', label: 'Acknowledged' }, { value: 'resolved', label: 'Resolved' }, { value: 'all', label: 'All' }]} />
-        <span className="ml-auto flex items-center gap-2 text-xs text-fg-subtle"><SourceTag source={offline ? 'PROVISIONAL' : 'SIMULATED'} />{rows.length} shown</span>
+        <span className="ml-auto flex items-center gap-2 text-xs text-fg-subtle"><SourceTag source={offline ? 'PROVISIONAL' : MODEL_SOURCE} />{rows.length} shown</span>
       </Card>
 
       <div className="mt-4 space-y-3">
